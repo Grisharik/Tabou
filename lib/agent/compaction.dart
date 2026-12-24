@@ -38,11 +38,13 @@ int estimateTokens(String text) {
   return (ascii / 3.5 + other / 2).ceil();
 }
 
+const imageTokens = 1500;
+
 int messageTokens(ChatMessage m) =>
     4 +
     estimateTokens(m.content) +
     (m.replay == null ? 0 : estimateTokens(m.reasoning)) +
-    1500 * m.images.length +
+    imageTokens * m.images.length +
     [
       for (final c in m.toolCalls) 8 + estimateTokens(c.arguments),
     ].fold(0, (a, b) => a + b);
@@ -74,6 +76,115 @@ List<ChatMessage> sinceSummary(List<ChatMessage> all) {
     for (final m in all.skip((end < 0 ? at : end) + 1))
       if (m.summaryOf == null) m,
   ];
+}
+
+List<ChatMessage> forgetImages(List<ChatMessage> messages, int? limit) {
+  if (limit == null) return messages;
+  var left = limit;
+  var newest = true;
+  final out = <ChatMessage>[];
+  for (final m in messages.reversed) {
+    final count = m.images.length;
+    final kept = newest ? count : math.min(count, math.max(0, left));
+    if (count > 0) newest = false;
+    left -= count;
+    out.add(kept == count
+        ? m
+        : m.copyWith(
+            images: m.images.sublist(count - kept),
+            content: [
+              if (m.content.isNotEmpty) m.content,
+              '[${count - kept} older picture(s) left out to save space]',
+            ].join('\n\n')));
+  }
+  return out.reversed.toList();
+}
+
+List<ChatMessage> contextOf(List<ChatMessage> all, int? imageLimit) =>
+    forgetImages(sinceSummary(all), imageLimit);
+
+enum ContextPart {
+  instructions,
+  tools,
+  summary,
+  user,
+  assistant,
+  results,
+  images,
+}
+
+class ContextUsage {
+  const ContextUsage(
+      {required this.tokens,
+      required this.images,
+      required this.allImages,
+      required this.hasMessages,
+      this.limit,
+      this.window});
+  final Map<ContextPart, int> tokens;
+  final int images, allImages;
+  final bool hasMessages;
+  final int? limit, window;
+
+  int get total => tokens.values.fold(0, (a, b) => a + b);
+}
+
+ContextUsage measureContext(
+  List<ChatMessage> all, {
+  required String systemPrompt,
+  required List<ToolSpec> tools,
+  int? imageLimit,
+  int? limit,
+  int? window,
+}) {
+  final whole = sinceSummary(all);
+  final sent = forgetImages(whole, imageLimit);
+  final tokens = {for (final p in ContextPart.values) p: 0};
+  void add(ContextPart part, int n) => tokens[part] = tokens[part]! + n;
+  add(ContextPart.instructions, overheadTokens(systemPrompt, const []));
+  add(ContextPart.tools, overheadTokens('', tools));
+  for (final m in sent) {
+    final pictures = imageTokens * m.images.length;
+    add(ContextPart.images, pictures);
+    add(
+        switch (m.role) {
+          _ when m.summaryOf != null => ContextPart.summary,
+          MessageRole.assistant => ContextPart.assistant,
+          MessageRole.user when !m.isEvent => ContextPart.user,
+          _ => ContextPart.results,
+        },
+        messageTokens(m) - pictures);
+  }
+  int count(List<ChatMessage> messages) =>
+      messages.fold(0, (sum, m) => sum + m.images.length);
+  return ContextUsage(
+      tokens: tokens,
+      images: count(sent),
+      allImages: count(whole),
+      hasMessages: sent.any((m) => m.summaryOf == null),
+      limit: limit,
+      window: window);
+}
+
+int? cutKeeping(List<ChatMessage> history, int keep) {
+  var cut = history.length;
+  for (var left = keep; left > 0 && cut > 0;) {
+    cut--;
+    final m = history[cut];
+    if (m.role != MessageRole.tool &&
+        !m.isEvent &&
+        (m.content.isNotEmpty || m.images.isNotEmpty || m.files.isNotEmpty)) {
+      left--;
+    }
+  }
+  while (cut > 0 && beginsInsideStep(history.skip(cut))) {
+    cut--;
+  }
+  return cut == 0 ||
+          history[cut - 1].summaryOf != null ||
+          _total(history.take(cut)) < 500
+      ? null
+      : cut;
 }
 
 /// Whether a part that begins with [messages] has results of tool calls that
@@ -147,6 +258,7 @@ class Compactor {
     required String id,
     required int overhead,
     required int? limit,
+    int? imageLimit,
     required Future<String?> Function(String system, String text) ask,
     void Function()? onStart,
   }) async {
@@ -155,7 +267,7 @@ class Compactor {
     _keep = '';
     if (limit == null) return null;
     final most = math.min(limit, _learned ?? limit);
-    final history = sinceSummary(all);
+    final history = contextOf(all, imageLimit);
     final used = overhead + _total(history);
     if (!now && (used <= most || _failed)) return null;
 
@@ -166,24 +278,44 @@ class Compactor {
     if (cut == null) return null;
     onStart?.call();
     try {
-      final text = await _summarize(history.sublist(0, cut), budget, keep, ask);
-      if (text == null || text.isEmpty) return null;
-      _failed = false;
-      return ChatMessage(
-        id: id,
-        conversationId: conversationId,
-        role: MessageRole.user,
-        content: tr('The start of the conversation was compressed\n\n{0}',
-            [text]),
-        createdAt: DateTime.now(),
-        isEvent: true,
-        summaryOf: history[cut - 1].id,
-      );
+      final summary = await summarize(history.sublist(0, cut),
+          conversationId: conversationId,
+          id: id,
+          budget: budget,
+          words: (budget ~/ 20).clamp(300, 2000),
+          keep: keep,
+          ask: ask);
+      if (summary != null) _failed = false;
+      return summary;
     } on ProviderException {
       // The conversation goes on as it is; not tried at every step.
       _failed = true;
       return null;
     }
+  }
+
+  static Future<ChatMessage?> summarize(
+    List<ChatMessage> part, {
+    required String conversationId,
+    required String id,
+    required int budget,
+    int? words,
+    String keep = '',
+    required Future<String?> Function(String system, String text) ask,
+  }) async {
+    final text = await _summarize(part, budget,
+        words ?? (_total(part) ~/ 10).clamp(100, 2000), keep, ask);
+    if (text == null || text.isEmpty) return null;
+    return ChatMessage(
+      id: id,
+      conversationId: conversationId,
+      role: MessageRole.user,
+      content: tr('The start of the conversation was compressed\n\n{0}',
+          [text]),
+      createdAt: DateTime.now(),
+      isEvent: true,
+      summaryOf: part.last.id,
+    );
   }
 
   /// Where the part that stays word for word begins: about a quarter of the
@@ -204,6 +336,7 @@ class Compactor {
   static Future<String?> _summarize(
       List<ChatMessage> part,
       int budget,
+      int words,
       String keep,
       Future<String?> Function(String system, String text) ask) async {
     // Tool output is most of long work and matters least once it was read.
@@ -220,7 +353,6 @@ class Compactor {
       pieces.last += '$text\n\n';
       size += tokens;
     }
-    final words = (budget ~/ 20).clamp(300, 2000);
     String? summary;
     for (final (i, piece) in pieces.indexed) {
       summary = await ask(

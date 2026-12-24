@@ -1,8 +1,10 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tabou/agent/agent_tool.dart';
+import 'package:tabou/agent/compaction.dart';
 import 'package:tabou/core/contracts.dart';
 import 'package:tabou/core/models.dart';
 import 'package:tabou/core/tools.dart';
@@ -160,6 +162,105 @@ void main() {
     // What the user deletes is not kept in a summary.
     await chat.deleteMessage(first);
     expect(state().messages.where((m) => m.summaryOf != null), isEmpty);
+  });
+
+  Future<void> talk(int turns, {String summary = 'Суть'}) async {
+    await setUpWith(_Tool((_, _) async => const ToolOutput('ok')));
+    final long = 'слово ' * 300;
+    service.respond = (r) async* {
+      yield TextDelta(
+          r.systemPrompt.startsWith('You compress') ? summary : 'Ответ $long');
+    };
+    for (var i = 0; i < turns; i++) {
+      await chat.send('Вопрос $i $long');
+    }
+  }
+
+  test('compressing by hand takes everything', () async {
+    await talk(3);
+    await chat.setParameters(compactAt: 0);
+    await chat.compactNow();
+    expect((state().isStreaming, state().isCompacting), (false, false));
+    expect(state().messages.last.summaryOf, state().messages[5].id);
+    final usage = (await chat.contextUsage())!;
+    expect(usage.tokens[ContextPart.summary], greaterThan(0));
+    expect(usage.tokens[ContextPart.user], 0);
+    expect(usage.hasMessages, isFalse);
+    await chat.send('Дальше');
+    final sent = service.requests.last.messages;
+    expect(sent, hasLength(2));
+    expect(sent.first.content, contains('Суть'));
+    expect(sent.last.content, 'Дальше');
+  });
+
+  test('compressing by hand keeps the last messages, also when asked again',
+      () async {
+    await talk(4);
+    await chat.compactNow(keep: 2);
+    await chat.regenerate();
+    var sent = service.requests.last.messages;
+    expect(sent, hasLength(2));
+    expect(sent.first.content, contains('Суть'));
+    expect(sent.last.content, startsWith('Вопрос 3'));
+    expect((await vault.repo.messages('c')).where((m) => m.summaryOf != null),
+        hasLength(1));
+
+    await chat.compactNow();
+    await chat.regenerate();
+    sent = service.requests.last.messages;
+    expect(sent.last.content, startsWith('Вопрос 3'));
+  });
+
+  test('compressing by hand reports what went wrong', () async {
+    await talk(1);
+    await expectLater(
+        chat.compactNow(keep: 5), throwsA(isA<ProviderException>()));
+    service.respond = (_) async* {
+      throw const ProviderException('Нет сети');
+    };
+    await expectLater(chat.compactNow(), throwsA(isA<ProviderException>()));
+    expect((state().isStreaming, state().isCompacting), (false, false));
+    expect(state().messages, hasLength(2));
+  });
+
+  test('compressing by hand can be stopped', () async {
+    await talk(2);
+    final never = Completer<void>();
+    service.respond = (_) async* {
+      await never.future;
+    };
+    final work = chat.compactNow();
+    await until(() => state().isCompacting);
+    await chat.stop();
+    await work;
+    expect((state().isStreaming, state().isCompacting), (false, false));
+    expect(state().messages, hasLength(4));
+  });
+
+  test('a stopped reply that was compressed can still go on', () async {
+    await talk(2);
+    final last = state().messages.last.copyWith(status: MessageStatus.stopped);
+    await vault.repo.saveMessage(last);
+    container.invalidate(chatProvider('c'));
+    await container.read(chatProvider('c').future);
+    chat = container.read(chatProvider('c').notifier);
+    await chat.compactNow();
+    await chat.resume(last.id);
+    final sent = service.requests.last.messages;
+    expect(sent[sent.length - 2].id, last.id);
+  });
+
+  test('old pictures are not sent', () async {
+    await talk(0);
+    await chat.setParameters(imageLimit: 1);
+    final picture = ChatImage(bytes: Uint8List(1), width: 1, height: 1);
+    await chat.send('', images: [picture]);
+    await chat.send('ещё', images: [picture]);
+    final sent = service.requests.last.messages;
+    expect([for (final m in sent) m.images.length], [0, 0, 1]);
+    expect(state().messages.first.images, hasLength(1));
+    final usage = (await chat.contextUsage())!;
+    expect((usage.images, usage.allImages), (1, 2));
   });
 
   test('a refusal because of the length is answered by compressing', () async {

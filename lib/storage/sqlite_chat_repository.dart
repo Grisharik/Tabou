@@ -10,7 +10,7 @@ import '../core/tools.dart';
 import '../l10n/l10n.dart';
 import 'storage_exceptions.dart';
 
-const _schemaVersion = 7;
+const _schemaVersion = 8;
 const _previewLength = 120;
 const _sqliteMagic = 'SQLite format 3\u0000';
 
@@ -109,6 +109,10 @@ const _schema7 = '''
 ALTER TABLE files ADD COLUMN caption TEXT NOT NULL DEFAULT '';
 ''';
 
+const _schema8 = '''
+ALTER TABLE conversations ADD COLUMN image_limit INTEGER;
+''';
+
 /// [ChatRepository] on a SQLite3MultipleCiphers database encrypted as a whole.
 class SqliteChatRepository implements ChatRepository {
   SqliteChatRepository._(this._database);
@@ -199,7 +203,8 @@ class SqliteChatRepository implements ChatRepository {
       if (version < 4) db.execute(_schema4);
       if (version < 5) db.execute(_schema5);
       if (version < 6) db.execute(_schema6);
-      db.execute(_schema7);
+      if (version < 7) db.execute(_schema7);
+      db.execute(_schema8);
       db.userVersion = _schemaVersion;
     });
   }
@@ -283,6 +288,7 @@ ORDER BY c.pinned DESC, c.updated_at DESC, c.rowid DESC''', args);
           maxTokens: r['max_tokens'] as int?,
           thinking: ThinkingMode.values.byName(r['thinking'] as String),
           compactAt: r['compact_at'] as int?,
+          imageLimit: r['image_limit'] as int?,
           tools: {
             for (final t in (r['tools'] as String).split(','))
               if (t.isNotEmpty) ToolGroup.values.byName(t),
@@ -306,15 +312,16 @@ ORDER BY c.pinned DESC, c.updated_at DESC, c.rowid DESC''', args);
   Future<void> saveConversation(Conversation c) => _run((db) => db.execute('''
 INSERT INTO conversations(id, title, created_at, updated_at, system_prompt,
   provider_id, model_id, pinned, temperature, max_tokens, thinking, tools,
-  compact_at)
-VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
+  compact_at, image_limit)
+VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 ON CONFLICT(id) DO UPDATE SET
   title=excluded.title, created_at=excluded.created_at,
   updated_at=excluded.updated_at, system_prompt=excluded.system_prompt,
   provider_id=excluded.provider_id, model_id=excluded.model_id,
   pinned=excluded.pinned, temperature=excluded.temperature,
   max_tokens=excluded.max_tokens, thinking=excluded.thinking,
-  tools=excluded.tools, compact_at=excluded.compact_at''', [
+  tools=excluded.tools, compact_at=excluded.compact_at,
+  image_limit=excluded.image_limit''', [
         c.id,
         c.title,
         c.createdAt.microsecondsSinceEpoch,
@@ -328,6 +335,7 @@ ON CONFLICT(id) DO UPDATE SET
         c.thinking.name,
         c.tools.map((t) => t.name).join(','),
         c.compactAt,
+        c.imageLimit,
       ]));
 
   @override

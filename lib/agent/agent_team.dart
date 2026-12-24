@@ -68,6 +68,8 @@ abstract interface class AgentHost {
   /// How many tokens [agent] may send, null for no limit.
   int? compactLimitOf(SubAgent agent);
 
+  int? get imageLimit;
+
   /// Checks the rules, asks the user if needed, and runs [call].
   Future<(ToolOutput, ToolStatus)> runAgentTool(
       SubAgent agent, ToolCall call, Future<void> cancelled);
@@ -278,7 +280,8 @@ class AgentTeam extends ChangeNotifier {
       overheadTokens(a.systemPrompt, [for (final t in a.tools) t.spec]);
   int _used(SubAgent a) =>
       _overhead(a) +
-      sinceSummary(a.messages).fold(0, (sum, m) => sum + messageTokens(m));
+      contextOf(a.messages, _host.imageLimit)
+          .fold(0, (sum, m) => sum + messageTokens(m));
 
   Future<void> _compact(SubAgent a, Completer<void> cancel) async {
     final summary = await a._compactor.run(
@@ -287,6 +290,7 @@ class AgentTeam extends ChangeNotifier {
       id: '${a.id}/${a._nextId++}',
       overhead: _overhead(a),
       limit: _host.compactLimitOf(a),
+      imageLimit: _host.imageLimit,
       onStart: () {
         a.activity = tr('Compressing the context');
         _changed();
@@ -317,7 +321,7 @@ class AgentTeam extends ChangeNotifier {
     final sub = _host
         .askModel(ChatRequest(
       modelId: a.model,
-      messages: pairToolMessages(sinceSummary(a.messages)
+      messages: pairToolMessages(contextOf(a.messages, _host.imageLimit)
           .where((m) => !m.isEmpty)
           .toList()),
       systemPrompt: a.systemPrompt,

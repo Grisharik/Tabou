@@ -455,6 +455,19 @@ class ChatState {
 final chatProvider = AsyncNotifierProvider.autoDispose
     .family<ChatController, ChatState, String>(ChatController.new);
 
+final contextUsageProvider =
+    FutureProvider.autoDispose.family<ContextUsage?, String>((ref, id) {
+  ref
+    ..watch(chatProvider(id).select((s) => (
+          s.value?.conversation,
+          s.value?.messages.length,
+          s.value?.isStreaming,
+        )))
+    ..watch(modelChoicesProvider)
+    ..watch(agentSettingsProvider);
+  return ref.read(chatProvider(id).notifier).contextUsage();
+});
+
 class ChatController extends AsyncNotifier<ChatState> {
   ChatController(this.conversationId);
   final String conversationId;
@@ -680,12 +693,14 @@ class ChatController extends AsyncNotifier<ChatState> {
           {double? temperature,
           int? maxTokens,
           ThinkingMode thinking = ThinkingMode.auto,
-          int? compactAt}) =>
+          int? compactAt,
+          int? imageLimit}) =>
       _updateConversation((c) => c.copyWith(
           temperature: () => temperature,
           maxTokens: () => maxTokens,
           thinking: thinking,
-          compactAt: () => compactAt));
+          compactAt: () => compactAt,
+          imageLimit: () => imageLimit));
 
   Future<void> rename(String title) =>
       _updateConversation((c) => c.copyWith(title: title));
@@ -819,7 +834,15 @@ class ChatController extends AsyncNotifier<ChatState> {
     }
     await _repo?.deleteMessagesFrom(conversationId, s.messages[i].id,
         inclusive: false);
-    _setMessages(s.messages.sublist(0, i + 1));
+    final summary = s.messages
+        .skip(i + 1)
+        .where((m) => m.summaryOf != null)
+        .where((m) {
+      final end = s.messages.indexWhere((x) => x.id == m.summaryOf);
+      return end < 0 ? s.hasEarlier : end < i;
+    }).lastOrNull;
+    if (summary != null) await _repo?.saveMessage(summary);
+    _setMessages([...s.messages.take(i + 1), ?summary]);
     await _generate(choice);
   }
 
@@ -849,6 +872,7 @@ class ChatController extends AsyncNotifier<ChatState> {
     final m = s?.messages.where((m) => m.id == id).firstOrNull;
     if (s == null || s.isStreaming || m == null || !canResume(m)) return;
     final choice = _requireModel();
+    await _dropSummaries(id);
     if (m.content.isEmpty) {
       await _forget(m);
       await _generate(choice);
@@ -994,15 +1018,95 @@ class ChatController extends AsyncNotifier<ChatState> {
   Future<void> _generate(ModelChoice choice, {ChatMessage? resumed}) async {
     final s = _s;
     if (s == null || _run != null) return;
-    final run = _run = _Run(choice, s.conversation)..resumed = resumed;
+    final run = _Run(choice, s.conversation)..resumed = resumed;
+    await _occupy(run, () async {
+      await _prepareTools(run);
+      await _work(run);
+    });
+  }
+
+  Future<void> compactNow({int keep = 0}) async {
+    final s = _s;
+    if (s == null || _run != null) return;
+    final choice = _requireModel();
+    final run = _Run(choice, s.conversation);
+    try {
+      await _occupy(run, () => _compactNow(run, keep));
+    } finally {
+      if (_s != null &&
+          s.conversation.isBot &&
+          !run.cancelled &&
+          _wasSpokenTo(run)) {
+        await _generate(choice);
+      }
+    }
+  }
+
+  Future<void> _compactNow(_Run run, int keep) async {
+    final history =
+        contextOf(await _whole(run), run.conversation.imageLimit);
+    if (!ref.mounted || run.cancelled) return;
+    final cut = cutKeeping(history, keep);
+    if (cut == null) {
+      throw ProviderException(tr('There is nothing to compress yet.'));
+    }
+    final part = history.sublist(0, cut);
+    final loaded = {for (final m in _s!.messages) m.id};
+    final covered = {
+      for (final m in part)
+        if (loaded.contains(m.id)) m.id,
+    };
+    state = AsyncData(_s!.copyWith(isCompacting: true));
+    try {
+      final chosen = run.conversation.compactAt;
+      final summary = await Compactor.summarize(part,
+          conversationId: conversationId,
+          id: newId(),
+          budget: compactLimit(
+              chosen: chosen == 0 ? null : chosen,
+              contextLength: run.choice.model.contextLength)!,
+          ask: (system, text) => _askPlainly(run, system, text));
+      if (summary == null || !ref.mounted || run.cancelled) return;
+      final left = {for (final m in _s!.messages) m.id};
+      if (left.containsAll(covered)) await _addMessage(summary);
+    } catch (e) {
+      throw _asProviderError(e);
+    } finally {
+      final s = _s;
+      if (s != null) state = AsyncData(s.copyWith(isCompacting: false));
+    }
+  }
+
+  Future<ContextUsage?> contextUsage() async {
+    final s = _s;
+    final choice = currentModel();
+    if (s == null || choice == null) return null;
+    final run = _Run(choice, s.conversation);
+    await _prepareTools(run);
+    if (!ref.mounted) return null;
+    final whole = await _whole(run);
+    if (!ref.mounted) return null;
+    return measureContext(whole,
+        systemPrompt: run.systemPrompt,
+        tools: [for (final t in run.tools) t.spec],
+        imageLimit: s.conversation.imageLimit,
+        limit: compactLimit(
+            chosen: s.conversation.compactAt,
+            contextLength: choice.model.contextLength),
+        window: choice.model.contextLength);
+  }
+
+  Future<void> _occupy(_Run run, Future<void> Function() work) async {
+    final s = _s;
+    if (s == null || _run != null) return;
+    _run = run;
     _releaseKeepAlive ??= ref.keepAlive().close;
     ref.read(activeRepliesProvider).register(conversationId, stop);
     state = AsyncData(s.copyWith(isStreaming: true, toolOutput: const {}));
     final background = ref.read(backgroundWorkProvider);
     background.begin(conversationId);
     try {
-      await _prepareTools(run);
-      await _work(run);
+      await work();
     } finally {
       _team
         ..stopAll()
@@ -1273,6 +1377,7 @@ class ChatController extends AsyncNotifier<ChatState> {
         conversationId: conversationId,
         id: newId(),
         overhead: overhead,
+        imageLimit: run.conversation.imageLimit,
         limit: compactLimit(
             // Not from the start of the run: the orchestrator may change it.
             chosen: _s?.conversation.compactAt,
@@ -1295,7 +1400,8 @@ class ChatController extends AsyncNotifier<ChatState> {
     }
     final out = summary == null ? whole : await _whole(run);
     run.used = overhead +
-        sinceSummary(out).fold(0, (sum, m) => sum + messageTokens(m));
+        contextOf(out, run.conversation.imageLimit)
+            .fold(0, (sum, m) => sum + messageTokens(m));
     return ref.mounted ? out : null;
   }
 
@@ -1330,7 +1436,7 @@ class ChatController extends AsyncNotifier<ChatState> {
     final whole = await _compacted(run);
     if (whole == null) return null;
     var history = pairToolMessages([
-      for (final m in sinceSummary(whole))
+      for (final m in contextOf(whole, run.conversation.imageLimit))
         if (!m.isEmpty) _withFiles(m),
     ]);
     if (run.conversation.isBot) {
@@ -1702,6 +1808,9 @@ class _Host implements AgentHost {
           .where((m) => m.id == agent.model)
           .firstOrNull
           ?.contextLength);
+
+  @override
+  int? get imageLimit => _chat._s?.conversation.imageLimit;
 
   @override
   Future<(ToolOutput, ToolStatus)> runAgentTool(

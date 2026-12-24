@@ -9,6 +9,7 @@ import '../../l10n/l10n.dart';
 import '../../state/app_state.dart';
 import '../common/theme.dart';
 import 'common.dart';
+import 'context_section.dart';
 
 enum ChatOptions { all, systemPrompt, parameters }
 
@@ -33,6 +34,7 @@ class _OptionsSheetState extends ConsumerState<OptionsSheet> {
   final _temperature = TextEditingController();
   final _maxTokens = TextEditingController();
   final _compactAt = TextEditingController();
+  final _imageLimit = TextEditingController();
   var _thinking = ThinkingMode.auto;
   String? _error;
 
@@ -46,13 +48,15 @@ class _OptionsSheetState extends ConsumerState<OptionsSheet> {
     _temperature.text = c?.temperature?.toString() ?? '';
     _maxTokens.text = c?.maxTokens?.toString() ?? '';
     _compactAt.text = c?.compactAt?.toString() ?? '';
+    _imageLimit.text = c?.imageLimit?.toString() ?? '';
     _thinking = c?.thinking ?? ThinkingMode.auto;
   }
 
   @override
   void dispose() {
     for (final c in [
-      _title, _prompt, _temperature, _maxTokens, _compactAt, //
+      _title, _prompt, _temperature, _maxTokens, _compactAt,
+      _imageLimit,
     ]) {
       c.dispose();
     }
@@ -84,6 +88,13 @@ class _OptionsSheetState extends ConsumerState<OptionsSheet> {
           '{0}.', [minCompactAt]));
       return;
     }
+    final pictures = _imageLimit.text.trim();
+    final imageLimit = pictures.isEmpty ? null : int.tryParse(pictures);
+    if (pictures.isNotEmpty && (imageLimit == null || imageLimit < 1)) {
+      setState(() =>
+          _error = tr('Picture limit: a whole number above zero.'));
+      return;
+    }
     final provider = chatProvider(widget.conversationId);
     final chat = ref.read(provider.notifier);
     final before = ref.read(provider).value?.conversation;
@@ -104,7 +115,8 @@ class _OptionsSheetState extends ConsumerState<OptionsSheet> {
           temperature: temperature,
           maxTokens: maxTokens,
           thinking: thinking,
-          compactAt: compactAt);
+          compactAt: compactAt,
+          imageLimit: imageLimit);
     }
   }
 
@@ -121,11 +133,11 @@ class _OptionsSheetState extends ConsumerState<OptionsSheet> {
           ChatOptions.parameters => tr('Parameters'),
         }),
         if (widget.section == ChatOptions.all) ...[
-          _Label(tr('Name')),
-          _Field(_title, placeholder: tr('New chat')),
+          SheetLabel(tr('Name')),
+          SheetField(_title, placeholder: tr('New chat')),
         ],
         if (_shows(ChatOptions.systemPrompt)) ...[
-          _Label(bot ? tr('Persona') : tr('System prompt')),
+          SheetLabel(bot ? tr('Persona') : tr('System prompt')),
           if (prompts.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(bottom: 8),
@@ -154,7 +166,7 @@ class _OptionsSheetState extends ConsumerState<OptionsSheet> {
                 ),
               ),
             ),
-          _Field(_prompt,
+          SheetField(_prompt,
               placeholder: bot
                   ? tr('For example: your name is Max, you are calm and a '
                       'little ironic')
@@ -172,7 +184,8 @@ class _OptionsSheetState extends ConsumerState<OptionsSheet> {
             ),
         ],
         if (_shows(ChatOptions.parameters)) ...[
-          _Label(tr('Thinking before the reply')),
+          ContextSection(widget.conversationId),
+          SheetLabel(tr('Thinking before the reply')),
           GlassSegmentedControl(
             segments: [
               GlassSegment(label: tr('Auto')),
@@ -204,15 +217,26 @@ class _OptionsSheetState extends ConsumerState<OptionsSheet> {
                 },
                 style: TextStyle(fontSize: 13, color: c.secondaryText)),
           ),
-          _Label(tr('Temperature')),
-          _Field(_temperature,
+          SheetLabel(tr('Temperature')),
+          SheetField(_temperature,
               placeholder: tr('Default'),
               keyboard: const TextInputType.numberWithOptions(decimal: true)),
-          _Label(tr('Maximum tokens in a reply')),
-          _Field(_maxTokens,
+          SheetLabel(tr('Maximum tokens in a reply')),
+          SheetField(_maxTokens,
               placeholder: tr('Default'), keyboard: TextInputType.number),
-          _Label(tr('Compress the context after, tokens')),
-          _Field(_compactAt,
+          SheetLabel(tr('Pictures the model remembers')),
+          SheetField(_imageLimit,
+              placeholder: tr('All'), keyboard: TextInputType.number),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4, 6, 4, 0),
+            child: Text(
+                tr('Only the newest ones are sent, older ones are forgotten. '
+                    'They stay in the chat. The pictures of the last message '
+                    'that has any are always sent in full.'),
+                style: TextStyle(fontSize: 13, color: c.secondaryText)),
+          ),
+          SheetLabel(tr('Compress the context after, tokens')),
+          SheetField(_compactAt,
               placeholder: tr('Auto: {0}', [defaultCompactAt]),
               keyboard: TextInputType.number),
           Padding(
@@ -233,52 +257,6 @@ class _OptionsSheetState extends ConsumerState<OptionsSheet> {
         const SizedBox(height: 16),
         SheetButton(label: tr('Save'), onPressed: _save),
       ],
-    );
-  }
-}
-
-class _Label extends StatelessWidget {
-  const _Label(this.text);
-  final String text;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.fromLTRB(4, 14, 4, 6),
-        child: Text(text,
-            style: TextStyle(
-                fontSize: 13, color: context.colors.secondaryText)),
-      );
-}
-
-class _Field extends StatelessWidget {
-  const _Field(this.controller,
-      {required this.placeholder,
-      this.keyboard,
-      this.minLines = 1,
-      this.maxLines = 1});
-  final TextEditingController controller;
-  final String placeholder;
-  final TextInputType? keyboard;
-  final int minLines, maxLines;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.colors;
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    return CupertinoTextField(
-      controller: controller,
-      placeholder: placeholder,
-      placeholderStyle: TextStyle(color: c.secondaryText),
-      style: TextStyle(fontSize: 16, color: c.text),
-      keyboardType:
-          keyboard ?? (maxLines > 1 ? TextInputType.multiline : null),
-      minLines: minLines,
-      maxLines: maxLines,
-      enableIMEPersonalizedLearning: kImeLearning,
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      decoration: BoxDecoration(
-          color: dark ? c.neutralBubble : c.surface,
-          borderRadius: BorderRadius.circular(14)),
     );
   }
 }
