@@ -284,7 +284,7 @@ void main() {
 
   test('summaries and the size of the context are kept', () async {
     await repo.saveConversation(
-        _chat('c').copyWith(compactAt: () => 20000));
+        _chat('c').copyWith(compactAt: () => 20000, imageLimit: () => 5));
     await repo.saveMessage(_msg('a', 'привет'));
     await repo.saveMessage(ChatMessage(
         id: 's',
@@ -296,7 +296,8 @@ void main() {
         summaryOf: 'a'));
     reopen();
     final chat = (await repo.conversations()).single;
-    expect((chat.compactAt, chat.preview), (20000, 'привет'));
+    expect((chat.compactAt, chat.imageLimit, chat.preview),
+        (20000, 5, 'привет'));
     expect((await repo.messages('c')).last.summaryOf, 'a');
     expect(await repo.searchConversations('пересказ'), isEmpty);
   });
@@ -345,6 +346,7 @@ void main() {
       ..execute('ALTER TABLE messages DROP COLUMN event')
       ..execute('ALTER TABLE messages DROP COLUMN summary_of')
       ..execute('ALTER TABLE conversations DROP COLUMN compact_at')
+      ..execute('ALTER TABLE conversations DROP COLUMN image_limit')
       ..userVersion = 1
       ..close();
     repo = SqliteChatRepository.open(file, _key);

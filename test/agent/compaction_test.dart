@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tabou/agent/compaction.dart';
@@ -113,6 +114,76 @@ void main() {
     expect(
         await run(Compactor(), one.sublist(0, 2), overhead: 12000), isNull);
     expect(asked, isEmpty);
+  });
+
+  ChatMessage shown(String id, int pictures) => m(id, MessageRole.user, '')
+      .copyWith(images: [
+    for (var i = 0; i < pictures; i++)
+      ChatImage(bytes: Uint8List.fromList([i]), width: 1, height: 1),
+  ]);
+
+  test('only the newest pictures are kept', () {
+    final all = [
+      shown('a', 2),
+      m('b', MessageRole.assistant, 'ок'),
+      shown('c', 2),
+      shown('d', 1),
+    ];
+    List<int> left(int? limit) =>
+        [for (final x in forgetImages(all, limit)) x.images.length];
+    expect(left(null), [2, 0, 2, 1]);
+    expect(left(5), [2, 0, 2, 1]);
+    expect(left(2), [0, 0, 1, 1]);
+    expect(left(1), [0, 0, 0, 1]);
+    final cut = forgetImages(all, 2);
+    expect(cut[0].isEmpty, isFalse);
+    expect(cut[0].content, contains('2 older picture(s)'));
+    expect(cut[2].images.single.bytes.single, 1);
+    expect([for (final x in forgetImages(all.sublist(0, 3), 1)) x.images.length],
+        [0, 0, 2]);
+  });
+
+  test('keeps the chosen number of messages and never splits a step', () {
+    final all = [
+      m('u0', MessageRole.user, long),
+      m('a0', MessageRole.assistant, long),
+      m('u1', MessageRole.user, 'сделай'),
+      m('a1', MessageRole.assistant, '',
+          calls: [const ToolCall(id: '1', name: 'shell', arguments: '{}')]),
+      m('t1', MessageRole.tool, long, answers: '1'),
+      m('a2', MessageRole.assistant, 'готово'),
+    ];
+    expect(cutKeeping(all, 0), 6);
+    expect(cutKeeping(all, 1), 5);
+    expect(cutKeeping(all, 2), 2);
+    expect(cutKeeping(all, 3), 1);
+    expect(cutKeeping(all, 4), isNull);
+    expect(cutKeeping(all, 100), isNull);
+    expect(cutKeeping(all.sublist(2, 4), 0), isNull);
+    expect(cutKeeping(const [], 0), isNull);
+  });
+
+  test('the overview adds up to what is sent', () {
+    final all = [
+      m('u', MessageRole.user, long),
+      shown('p', 3),
+      m('a', MessageRole.assistant, 'смотрю',
+          calls: [const ToolCall(id: '1', name: 'shell', arguments: '{}')]),
+      m('t', MessageRole.tool, long, answers: '1'),
+    ];
+    const tools = [ToolSpec(name: 'shell', description: 'x', schema: {})];
+    final usage = measureContext(all,
+        systemPrompt: 'Будь краток', tools: tools, imageLimit: 5);
+    expect((usage.images, usage.allImages), (3, 3));
+    expect(usage.tokens[ContextPart.images], 4500);
+    expect(usage.tokens[ContextPart.results], greaterThan(900));
+    expect(
+        usage.total,
+        overheadTokens('Будь краток', tools) +
+            all.fold(0, (sum, x) => sum + messageTokens(x)));
+    final less = measureContext([...all, shown('q', 1)],
+        systemPrompt: '', tools: const [], imageLimit: 2);
+    expect((less.images, less.allImages), (2, 4));
   });
 
   test('a failure is not repeated at every step; an overflow tries again',

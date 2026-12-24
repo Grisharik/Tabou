@@ -1161,4 +1161,30 @@ const zh = <String, String>{
   'The server answered with code {0}: {1}': '服务器返回代码 {0}：{1}',
   'The downloaded file did not pass the check: {0}': '下载的文件未通过校验：{0}',
   'It failed: {0}': '操作失败：{0}',
+  'There is nothing to compress yet.': '目前没有可压缩的内容。',
+  'Picture limit: a whole number above zero.': '图片上限：大于零的整数。',
+  'Pictures the model remembers': '模型记住的图片数量',
+  'All': '全部',
+  'Only the newest ones are sent, older ones are forgotten. They stay in '
+  'the chat. The pictures of the last message that has any are always '
+  'sent in full.':
+      '只发送最新的图片，较早的会被遗忘，但仍保留在对话中。最近一条含图片的消息中的图片始终全部发送。',
+  'about {0} tokens': '约 {0} 个 token',
+  'compressed at {0}': '达到 {0} 时压缩',
+  'the model holds {0}': '模型可容纳 {0}',
+  'Instructions': '指令',
+  'Summary of the start': '开头的摘要',
+  'Your messages': '您的消息',
+  'Replies of the model': '模型的回复',
+  'Tool results': '工具结果',
+  'Pictures: {0}': '图片：{0}',
+  'Pictures: {0} of {1}': '图片：{0}/{1}',
+  'Compress now': '立即压缩',
+  'Everything': '全部内容',
+  'Keep the last': '保留最近',
+  'How many messages to keep': '保留多少条消息',
+  'Messages to keep: a whole number above zero.': '保留条数：大于零的整数。',
+  'The model replaces the older messages with a summary for itself. They '
+  'stay in the chat.':
+      '模型会用摘要替代较早的消息，这些消息仍保留在对话中。',
 };

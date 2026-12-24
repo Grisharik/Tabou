@@ -268,6 +268,7 @@ class Conversation {
     this.thinking = ThinkingMode.auto,
     this.tools = const {},
     this.compactAt,
+    this.imageLimit,
     this.preview = '',
   });
   final String id;
@@ -288,6 +289,7 @@ class Conversation {
   /// Tokens after which the older part is compressed: null for the usual size,
   /// 0 for never.
   final int? compactAt;
+  final int? imageLimit;
 
   /// What the model may use in this chat.
   final Set<ToolGroup> tools;
@@ -308,6 +310,7 @@ class Conversation {
     int? Function()? maxTokens,
     ThinkingMode? thinking,
     int? Function()? compactAt,
+    int? Function()? imageLimit,
     Set<ToolGroup>? tools,
     String? preview,
   }) =>
@@ -323,6 +326,7 @@ class Conversation {
         maxTokens: maxTokens != null ? maxTokens() : this.maxTokens,
         thinking: thinking ?? this.thinking,
         compactAt: compactAt != null ? compactAt() : this.compactAt,
+        imageLimit: imageLimit != null ? imageLimit() : this.imageLimit,
         tools: tools ?? this.tools,
         preview: preview ?? this.preview,
       );
@@ -462,6 +466,7 @@ class ChatMessage {
     MessageStatus? status,
     String? Function()? error,
     bool? edited,
+    List<ChatImage>? images,
     List<ToolCall>? toolCalls,
     Object? Function()? replay,
     String? Function()? reaction,
@@ -478,7 +483,7 @@ class ChatMessage {
         modelId: modelId,
         privacy: privacy,
         edited: edited ?? this.edited,
-        images: images,
+        images: images ?? this.images,
         files: files,
         toolCalls: toolCalls ?? this.toolCalls,
         toolResult: toolResult,

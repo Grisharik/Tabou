@@ -13,6 +13,7 @@ import 'package:tabou/core/tools.dart';
 import 'package:tabou/agent/sandbox/sandbox.dart';
 import 'package:tabou/state/app_state.dart';
 import 'package:tabou/state/file_picker.dart';
+import 'package:tabou/ui/chat/common.dart';
 import 'package:tabou/ui/chat/sent_files.dart';
 import 'package:tabou/ui/chat/message_images.dart';
 import 'package:tabou/ui/chat/pictures.dart';
@@ -423,18 +424,26 @@ void main() {
     await tester.tap(find.text('Краткий'));
     await tester.pump();
     final fields = find.byType(CupertinoTextField);
-    // Composer, title, prompt, temperature, max tokens.
-    await tester.enterText(fields.at(3), '0,3');
-    // The list builds its last rows only when they come into view.
-    await tester.drag(find.text('Температура'), const Offset(0, -300));
-    await settle(tester);
+    expect(fields, findsNWidgets(3));
     Finder labelled(String hint) => find.byWidgetPredicate(
         (w) => w is CupertinoTextField && w.placeholder == hint);
+    Future<void> show(Finder f) async {
+      await tester.scrollUntilVisible(f, 150,
+          scrollable: find
+              .descendant(
+                  of: find.byType(SheetList), matching: find.byType(Scrollable))
+              .first);
+      await settle(tester);
+    }
+
+    await show(find.text('Максимум токенов ответа'));
+    await tester.enterText(labelled('По умолчанию').first, '0,3');
     await tester.enterText(labelled('По умолчанию').last, '100');
+    await show(labelled('Все'));
+    await tester.enterText(labelled('Все'), '4');
+    await show(labelled('Авто: 100000'));
     await tester.enterText(labelled('Авто: 100000'), '20 000');
-    await tester.drag(
-        find.text('Максимум токенов ответа'), const Offset(0, -300));
-    await settle(tester);
+    await show(find.text('Сохранить'));
     await tester.ensureVisible(find.text('Сохранить'));
     await tester.pump();
     await tester.tap(find.text('Сохранить'));
@@ -447,7 +456,8 @@ void main() {
     expect(r.systemPrompt, endsWith('\n\nБудь краток'));
     expect(r.temperature, 0.3);
     expect(r.maxTokens, 100);
-    expect((await h.vault.repo.conversations()).single.compactAt, 20000);
+    final saved = (await h.vault.repo.conversations()).single;
+    expect((saved.compactAt, saved.imageLimit), (20000, 4));
   });
 
   testWidgets('the thinking switch reaches the request', (tester) async {

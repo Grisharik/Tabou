@@ -81,6 +81,53 @@ class SheetButton extends StatelessWidget {
   }
 }
 
+class SheetLabel extends StatelessWidget {
+  const SheetLabel(this.text, {super.key});
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.fromLTRB(4, 14, 4, 6),
+        child: Text(text,
+            style: TextStyle(
+                fontSize: 13, color: context.colors.secondaryText)),
+      );
+}
+
+class SheetField extends StatelessWidget {
+  const SheetField(this.controller,
+      {required this.placeholder,
+      this.keyboard,
+      this.minLines = 1,
+      this.maxLines = 1,
+      super.key});
+  final TextEditingController controller;
+  final String placeholder;
+  final TextInputType? keyboard;
+  final int minLines, maxLines;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return CupertinoTextField(
+      controller: controller,
+      placeholder: placeholder,
+      placeholderStyle: TextStyle(color: c.secondaryText),
+      style: TextStyle(fontSize: 16, color: c.text),
+      keyboardType:
+          keyboard ?? (maxLines > 1 ? TextInputType.multiline : null),
+      minLines: minLines,
+      maxLines: maxLines,
+      enableIMEPersonalizedLearning: kImeLearning,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+          color: dark ? c.neutralBubble : c.surface,
+          borderRadius: BorderRadius.circular(14)),
+    );
+  }
+}
+
 class SheetTitle extends StatelessWidget {
   const SheetTitle(this.text, {super.key});
   final String text;

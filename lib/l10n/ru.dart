@@ -1386,4 +1386,35 @@ const ru = <String, String>{
   'The downloaded file did not pass the check: {0}':
       'Загруженный файл не прошёл проверку: {0}',
   'It failed: {0}': 'Не удалось: {0}',
+  'There is nothing to compress yet.': 'Пока нечего сжимать.',
+  'Picture limit: a whole number above zero.':
+      'Лимит картинок: целое число больше нуля.',
+  'Pictures the model remembers': 'Сколько картинок помнит модель',
+  'All': 'Все',
+  'Only the newest ones are sent, older ones are forgotten. They stay in '
+  'the chat. The pictures of the last message that has any are always '
+  'sent in full.':
+      'Модели отправляются только самые новые, старые она забывает. В чате '
+      'они остаются. Картинки из последнего сообщения с картинками '
+      'отправляются всегда и все.',
+  'about {0} tokens': 'около {0} токенов',
+  'compressed at {0}': 'сжатие на {0}',
+  'the model holds {0}': 'модель вмещает {0}',
+  'Instructions': 'Инструкции',
+  'Summary of the start': 'Пересказ начала',
+  'Your messages': 'Ваши сообщения',
+  'Replies of the model': 'Ответы модели',
+  'Tool results': 'Результаты инструментов',
+  'Pictures: {0}': 'Картинки: {0}',
+  'Pictures: {0} of {1}': 'Картинки: {0} из {1}',
+  'Compress now': 'Сжать сейчас',
+  'Everything': 'Всё',
+  'Keep the last': 'Оставить последние',
+  'How many messages to keep': 'Сколько сообщений оставить',
+  'Messages to keep: a whole number above zero.':
+      'Сколько оставить: целое число больше нуля.',
+  'The model replaces the older messages with a summary for itself. They '
+  'stay in the chat.':
+      'Модель заменит для себя старые сообщения пересказом. В чате они '
+      'останутся.',
 };
