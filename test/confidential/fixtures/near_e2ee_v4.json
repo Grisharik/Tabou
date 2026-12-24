@@ -1,0 +1,206 @@
+{
+ "padme_cases": [
+  {
+   "input": 0,
+   "padme": 0,
+   "req_padded": 256,
+   "resp_padded": 64
+  },
+  {
+   "input": 1,
+   "padme": 1,
+   "req_padded": 256,
+   "resp_padded": 64
+  },
+  {
+   "input": 2,
+   "padme": 2,
+   "req_padded": 256,
+   "resp_padded": 64
+  },
+  {
+   "input": 9,
+   "padme": 10,
+   "req_padded": 256,
+   "resp_padded": 64
+  },
+  {
+   "input": 63,
+   "padme": 64,
+   "req_padded": 256,
+   "resp_padded": 64
+  },
+  {
+   "input": 64,
+   "padme": 64,
+   "req_padded": 256,
+   "resp_padded": 64
+  },
+  {
+   "input": 65,
+   "padme": 72,
+   "req_padded": 256,
+   "resp_padded": 128
+  },
+  {
+   "input": 200,
+   "padme": 208,
+   "req_padded": 256,
+   "resp_padded": 256
+  },
+  {
+   "input": 255,
+   "padme": 256,
+   "req_padded": 256,
+   "resp_padded": 256
+  },
+  {
+   "input": 256,
+   "padme": 256,
+   "req_padded": 256,
+   "resp_padded": 256
+  },
+  {
+   "input": 257,
+   "padme": 272,
+   "req_padded": 512,
+   "resp_padded": 320
+  },
+  {
+   "input": 1000,
+   "padme": 1024,
+   "req_padded": 1024,
+   "resp_padded": 1024
+  },
+  {
+   "input": 4097,
+   "padme": 4352,
+   "req_padded": 4352,
+   "resp_padded": 4352
+  },
+  {
+   "input": 70001,
+   "padme": 71680,
+   "req_padded": 71680,
+   "resp_padded": 71680
+  }
+ ],
+ "suites": {
+  "ecdsa": {
+   "model_private_key_hex": "0000007ab0000100000000000000000000000000000000000000000000000051",
+   "model_public_key_hex": "a56885a67038a4668e0a07f65cc446efff09f07d66ce5d7fc0087309e76d5bb1cdd2719f5f503893fda8fa0f185f7eb4ce727cb8eb0c4f8455443512defef2a9",
+   "canonical_reply_public_key_hex": "049fe6cbafe9e80315a211e107a07415fe098eb9ef717e31a3266fbc2e2a9378643a50da2e320db8b4769e9096c11468acd37adf25c2f79a001487fc4cb01f9939",
+   "model": "example/tabou-test-model",
+   "unix_secs": 1798000000,
+   "request_nonce_hex": "303132333435363738393a3b3c3d3e3f",
+   "response_salt_hex": "707172737475767778797a7b7c7d7e7f",
+   "request": {
+    "stream": false,
+    "inner_json": {
+     "model": "example/tabou-test-model",
+     "messages": [
+      {
+       "role": "user",
+       "content": "What is 2 + 2?"
+      }
+     ],
+     "stream": false
+    },
+    "aad_hex": "6e65617261692d653265652d726571756573742d763401049fe6cbafe9e80315a211e107a07415fe098eb9ef717e31a3266fbc2e2a9378643a50da2e320db8b4769e9096c11468acd37adf25c2f79a001487fc4cb01f9939002f76312f636861742f636f6d706c6574696f6e73006578616d706c652f7461626f752d746573742d6d6f64656c0000",
+    "shared_secret_hex": "8d12e57b4bd3538b4d7c5b966dc1c1e19a0dcf2b5d30b680e6ed43a6c43a1e73",
+    "ciphertext_hex": "04e074c0a3db5b8ae4b08e590d61bacbd32484802ed58f9de6831f7bac18d3034b4c1c959e7f5fde8f35dd0bcd3000f175f23b71a03890ede539cffb1313c7cbefb05f8f4d31a0ef6a76b2cf0daecc221d2f59a1cfae4eba34278c628c52784575d73c4f9393d88c3f3423e2bda384302c249569c6d0c8f6bfe3224d9a391894d14382517fd03eebb292dd24d93b68af8f281b818d287ae2a3f79f02208d151f779ff626b7f474ac77ce4fd1fe49084311af763ed33c9f08b63a8584e009b50e7ded51dce18a359de28262e30944ebcc66e2fefd2a8f61dfb6eb22b3ac1389bcea9c94d15399ccd30ab8c38d5575d0fd74b3ea173556cba3f4a8580c4b1f2a252a630d08c97abd9e5f724dcc1e62909e1bb7a0e70e84dbfc65113b67d5893092ed1294a8df97288ac991814e78bbebe4312cbc755073ee4e3d0e66cd92f1a1c2e03a763d2fe31d792d3e93a1df127b87c544f0799c857e34c6f44292b4"
+   },
+   "stream_request": {
+    "stream": true,
+    "inner_json": {
+     "model": "example/tabou-test-model",
+     "messages": [
+      {
+       "role": "user",
+       "content": "Как дела? 👋"
+      }
+     ],
+     "stream": true
+    },
+    "aad_hex": "6e65617261692d653265652d726571756573742d763401049fe6cbafe9e80315a211e107a07415fe098eb9ef717e31a3266fbc2e2a9378643a50da2e320db8b4769e9096c11468acd37adf25c2f79a001487fc4cb01f9939002f76312f636861742f636f6d706c6574696f6e73006578616d706c652f7461626f752d746573742d6d6f64656c0001",
+    "shared_secret_hex": "bf07d1fbb279cc1052a2f46f33c93b71320304079e1cd3b245ab576e60886b10",
+    "ciphertext_hex": "04af5dc987ab7bb19860869196abef2ef44abdf4c21b112c0dbc744236821e6383f0fb7a245cd71be483ae0477b7f8e592695c3388239fc07ebc1727ad2ffe474da80f9186eafe0ca22cf8465021feabf2014e1da6c820af39199c81fda8eb929d3af13f86670bb7dba83a917c6b3d886bb95b722854289c2cbd84f2b37c3be5aa266818b9daf65534fa9ac61e2b4a43fb9e6cb0308acc1236d51847b6707d991cc1fef1c2bc28cc08045ba177daaf20baf05aa727bd1ad98cfe1675b4f27a5c649168d55ea409090941a11de18c66a993f6a5c6fc9857e4da56a3b625724949f107af5941a87a75d4988f7b52fbf50ac58aaa6dbae4af643b9f66af4678c604672455b53088ef3c45e2d24cec4eeb26c7de1a421ab1a1027b9395e20722963c6e561c4a77d17cdf439cf22c7e55329950c0f86f55163433f79b8f35217956c83e764e211d633d8ff7837603c992b3aac164a4c40ae6b5fc338e24be99"
+   },
+   "json_response": {
+    "response_key_hex": "ecfa2736d857459149728d087500e5b6ca04751799ae5f2be2cfde050b9d6cc7",
+    "aad_hex": "6e65617261692d653265652d726573706f6e73652d763401049fe6cbafe9e80315a211e107a07415fe098eb9ef717e31a3266fbc2e2a9378643a50da2e320db8b4769e9096c11468acd37adf25c2f79a001487fc4cb01f993900303132333435363738393a3b3c3d3e3f00707172737475767778797a7b7c7d7e7f002f76312f636861742f636f6d706c6574696f6e730000000100000000000000000001",
+    "plaintext": {
+     "id": "tabou-1",
+     "choices": [
+      {
+       "index": 0,
+       "message": {
+        "role": "assistant",
+        "content": "4"
+       },
+       "finish_reason": "stop"
+      }
+     ]
+    },
+    "ciphertext_hex": "707172737475767778797a7b7c7d7e7f6b172c40c9a6134d5a2aa971e75752ba3adcdeed24ae6a6cec6ea31f8b5b6d5ed03bfb341fa2f7c3f8f69b63ccec177b91d5b7ceb0897b12c6944e0cf76d3fb2f4c6e629fe733f7673ad73ca0558ccc0e26e275b182c05444cc730c1700d13909f43fa0a8e66ac155d0276577726a54ba376a097debb068aeaa02b3c3adfd3908b7e01c1c931b3813e1b42e903ee8ad3b9548b8e8078940a002b0d79"
+   },
+   "sse": {
+    "response_key_hex": "e188483207c763c02f7007d37be9095e80ccf676e97e41488b6147cd68f8b255",
+    "events": [
+     {
+      "aad_hex": "6e65617261692d653265652d726573706f6e73652d763401049fe6cbafe9e80315a211e107a07415fe098eb9ef717e31a3266fbc2e2a9378643a50da2e320db8b4769e9096c11468acd37adf25c2f79a001487fc4cb01f993900303132333435363738393a3b3c3d3e3f00707172737475767778797a7b7c7d7e7f002f76312f636861742f636f6d706c6574696f6e730001000200000000000000000000",
+      "plaintext": {
+       "id": "tabou-2",
+       "object": "chat.completion.chunk",
+       "choices": [
+        {
+         "index": 0,
+         "delta": {
+          "content": "Хоро"
+         },
+         "finish_reason": null
+        }
+       ]
+      },
+      "ciphertext_hex": "707172737475767778797a7b7c7d7e7f6758a22cedb284edd102687a67179089b67eb3e214b5e6e901bbb9feb0b6953fd42a316a8b335a1b762bb16664aa94c7ad2c329c7d764e64f236cf247daf80c6ddcecedefb4bdcb6c55a74f788ab413a88d2111a43eab028a1113a87130faa1edf995fbd433255c39dd54d97ebc1309d6d141eefd47f27f79cb7d34ddd3679904ef9a3962402cdee95e550bd997592ff7799690c977ee96f48b9f18dbcdf33033f98f9f98b8070df8cd6c8a67ee93d032576465a62bbf77eec0e553eefd0852a036ffb804d50e2ee757e87f843bdb49b7ce7161d3f195a66cdeaf3d5"
+     },
+     {
+      "aad_hex": "6e65617261692d653265652d726573706f6e73652d763401049fe6cbafe9e80315a211e107a07415fe098eb9ef717e31a3266fbc2e2a9378643a50da2e320db8b4769e9096c11468acd37adf25c2f79a001487fc4cb01f993900303132333435363738393a3b3c3d3e3f00707172737475767778797a7b7c7d7e7f002f76312f636861742f636f6d706c6574696f6e730001000200000000000000000100",
+      "plaintext": {
+       "id": "tabou-2",
+       "object": "chat.completion.chunk",
+       "choices": [
+        {
+         "index": 0,
+         "delta": {
+          "content": "шо!"
+         },
+         "finish_reason": "stop"
+        }
+       ]
+      },
+      "ciphertext_hex": "707172737475767778797a7b7c7d7e7f5d3290eb97eaebf10eaab78b7ea2a53a192e0099b4fb44d172d34370a292b1f5df162eff0c776d1abb13a14c8cf1a977360e1e77440c38469e8dffe22026c0df88b1292e7b43a487591496ee08be6122ffbbdb04b3c08738ad9eadefce15bc7ce2d88fe0f144ca321b856251da8660589935fb0a1e0d69cac32feafea1e04fa942b805336ffe57ca364373fca15f9c32d148478682c841005d66fb32"
+     }
+    ],
+    "end": {
+     "aad_hex": "6e65617261692d653265652d726573706f6e73652d763401049fe6cbafe9e80315a211e107a07415fe098eb9ef717e31a3266fbc2e2a9378643a50da2e320db8b4769e9096c11468acd37adf25c2f79a001487fc4cb01f993900303132333435363738393a3b3c3d3e3f00707172737475767778797a7b7c7d7e7f002f76312f636861742f636f6d706c6574696f6e730001000300000000000000000201",
+     "plaintext": {
+      "chunk_count": 2
+     },
+     "ciphertext_hex": "707172737475767778797a7b7c7d7e7fa9e476e656b27f3b83dcd6d219510254f2f9675f371bd8d5cafb64d3965d2f910a8d8d5326f23f8cfe00b215edbc3b055df23710b8212424354cf9306ce0b49068bcc05f3c0e1724c7b1371e48e3a58f49172361b657f4a0777eecb2"
+    },
+    "abort": {
+     "aad_hex": "6e65617261692d653265652d726573706f6e73652d763401049fe6cbafe9e80315a211e107a07415fe098eb9ef717e31a3266fbc2e2a9378643a50da2e320db8b4769e9096c11468acd37adf25c2f79a001487fc4cb01f993900303132333435363738393a3b3c3d3e3f00707172737475767778797a7b7c7d7e7f002f76312f636861742f636f6d706c6574696f6e730001000400000000000000000101",
+     "plaintext": {
+      "chunk_count": 1,
+      "error": {
+       "message": "stopped by the test",
+       "code": 500
+      }
+     },
+     "ciphertext_hex": "707172737475767778797a7b7c7d7e7f2420b9e126151371974fa0355dfb514d81b17ef127f1faae32b04f09cef32ca523554d7c6de830e36bb328b1e36640543b96f3d906e9fb853d299811a8d02dba8ee072821243d323fc3bea23e97830ea2b02c7f9f36a7aaea7b903b2582f07232e519ad1c5516de41a343c1e37a1a934a2b0fef6d8607359b2e2bac512ce515d374a9c859c43fd1b167194613f10a0cbcc945149de1b8e932eda0257"
+    }
+   }
+  }
+ }
+}
