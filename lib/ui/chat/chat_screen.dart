@@ -98,7 +98,6 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     // Keep the draft unless the message will really be taken.
     if (state == null ||
         _sending ||
-        (state.isStreaming && !state.conversation.isBot) ||
         (text.trim().isEmpty && images.isEmpty && files.isEmpty) ||
         !_hasModel()) {
       return;
@@ -123,9 +122,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     setState(() => _images = const []);
     _scroll.toBottom();
     // Long work is about to start: the best moment to ask, and only once.
-    if (state.conversation.isBot ||
-        files.isNotEmpty ||
-        state.conversation.tools.isNotEmpty) {
+    if (files.isNotEmpty || state.conversation.tools.isNotEmpty) {
       unawaited(_askBackground());
     }
     final ok = await _guard(() => _chat.send(text, images: images, files: files));
@@ -289,9 +286,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     showMessageMenu(context,
         message: m,
         rect: rect,
-        // The user's own messages are for the orchestrator to react to.
+        // The user's own messages are for the model to react to.
         onReaction: m.role == MessageRole.assistant &&
-                isBotId(widget.conversationId) &&
                 m.status != MessageStatus.streaming
             ? (emoji) => _chat.setReaction(
                 m.id, m.reaction == emoji ? null : emoji)
@@ -397,7 +393,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         mainAxisSize: MainAxisSize.min,
         children: [
           ApprovalPanel(id, maxHeight: approvalRoom),
-          if (isBotId(id)) AgentStrip(id),
+          AgentStrip(id),
           Composer(
             conversationId: id,
             controller: _text,

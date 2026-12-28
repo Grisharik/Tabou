@@ -14,6 +14,7 @@ import 'common.dart';
 String toolsLabel(Set<ToolGroup> tools) => [
       if (tools.contains(ToolGroup.sandbox)) 'Ubuntu',
       if (tools.contains(ToolGroup.browser)) tr('Browser'),
+      if (tools.contains(ToolGroup.agents)) tr('Subagents'),
     ].join(', ');
 
 Future<void> showToolsSheet(BuildContext context, String conversationId) =>
@@ -84,10 +85,13 @@ class _ToolsSheet extends ConsumerWidget {
         row(ToolGroup.browser, tr('Browser'),
             tr('Opens websites and taps on them. You can take over at any '
                 'time.')),
+        row(ToolGroup.agents, tr('Subagents'),
+            tr('The model hands out parts of the work to helpers, writes as '
+                'it goes and brings the results together.')),
         if (defaultTargetPlatform != TargetPlatform.android)
           Padding(
             padding: const EdgeInsets.fromLTRB(4, 12, 4, 0),
-            child: Text(tr('Tools work only on Android.'),
+            child: Text(tr('Ubuntu and the browser work only on Android.'),
                 style: TextStyle(fontSize: 13, color: c.secondaryText)),
           ),
         const SizedBox(height: 10),

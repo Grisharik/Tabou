@@ -357,6 +357,42 @@ void main() {
     expect(await ids(), ['a']);
   });
 
+  test('orchestrator chats of version 8 become chats with subagents',
+      () async {
+    await repo.saveConversation(_chat('c'));
+    await repo.saveConversation(_chat('bot-1'));
+    await repo.saveConversation(
+        _chat('bot-2').copyWith(tools: {ToolGroup.sandbox}));
+    await repo.saveMessage(_msg('a', 'текст', chat: 'bot-1'));
+    repo.close();
+    final hex = [for (final b in _key) b.toRadixString(16).padLeft(2, '0')];
+    sqlite3.open(file.path)
+      ..execute('PRAGMA key = "x\'${hex.join()}\'"')
+      ..execute('INSERT INTO settings(key, json) VALUES(?, ?)', [
+        'agent',
+        '{"persona":"Тебя зовут Макс","lastTools":["browser"]}',
+      ])
+      ..userVersion = 8
+      ..close();
+    repo = SqliteChatRepository.open(file, _key);
+    for (var i = 0; i < 2; i++) {
+      final tools = {
+        for (final c in await repo.conversations()) c.id: c.tools,
+      };
+      expect(tools, {
+        'c': <ToolGroup>{},
+        'bot-1': {ToolGroup.agents},
+        'bot-2': {ToolGroup.sandbox, ToolGroup.agents},
+      });
+      expect((await repo.messages('bot-1')).single.content, 'текст');
+      final prompt = (await repo.systemPrompts()).single;
+      expect((prompt.name, prompt.content, prompt.isDefault),
+          ('Личность', 'Тебя зовут Макс', false));
+      expect((await repo.agentSettings()).lastTools, {ToolGroup.browser});
+      reopen();
+    }
+  });
+
   test('search is case-insensitive for Cyrillic and literal', () async {
     await repo.saveConversation(_chat('t', title: 'Рецепт БОРЩА'));
     await repo.saveConversation(_chat('b', title: 'other'));

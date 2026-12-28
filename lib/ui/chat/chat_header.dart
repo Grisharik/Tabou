@@ -3,7 +3,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../core/models.dart';
 import '../../l10n/l10n.dart';
 import '../../state/app_state.dart';
 import '../common/round_button.dart';
@@ -42,9 +41,7 @@ class ChatHeader extends ConsumerWidget implements PreferredSizeWidget {
         : null;
     final shown = title.isNotEmpty
         ? title
-        : isBotId(conversationId)
-            ? tr('Orchestrator')
-            : tr('New chat');
+        : tr('New chat');
 
     Widget button(IconData icon, String label, VoidCallback onPressed) =>
         RoundButton(icon: Icon(icon), label: label, onPressed: onPressed);

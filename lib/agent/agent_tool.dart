@@ -7,8 +7,7 @@ import '../core/tools.dart';
 abstract interface class AgentTool {
   ToolSpec get spec;
 
-  /// Null for the orchestrator's own tools, which it always has.
-  ToolGroup? get group;
+  ToolGroup get group;
 
   /// Null for actions that need no permission, such as reading the open page.
   RuleKey? get rule;

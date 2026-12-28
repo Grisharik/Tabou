@@ -772,8 +772,6 @@ const ru = <String, String>{
   'Passed': 'Пройдено',
   'Failed': 'Не пройдено',
   'Skipped': 'Пропущено',
-  '{0} and {1} more': '{0} и ещё {1}',
-  'Orchestrator': 'Оркестратор',
   'New chat': 'Новый чат',
   'Settings': 'Настройки',
   '{0}, chat settings': '{0}, параметры чата',
@@ -828,12 +826,7 @@ const ru = <String, String>{
   'Remove the photo': 'Убрать фото',
   'Compressing the context…': 'Сжимает контекст…',
   'Working…': 'Работает…',
-  'What should be done?': 'Что сделать?',
   'What shall we talk about?': 'О чём поговорим?',
-  'The orchestrator works on its own: it writes as it goes, sends files '
-  'and hands out tasks to subagents. You can write to it while it is busy.':
-      'Оркестратор работает сам: пишет по ходу дела, присылает файлы и '
-      'раздаёт задачи подагентам. Писать ему можно, пока он занят.',
   'The chat history is encrypted on this device.':
       'История чатов зашифрована на этом устройстве.',
   'Close the menu': 'Закрыть меню',
@@ -858,14 +851,16 @@ const ru = <String, String>{
       'Сжатие контекста: 0 или число от {0}.',
   'Chat settings': 'Параметры чата',
   'Name': 'Название',
-  'For example: your name is Max, you are calm and a little ironic':
-      'Например: тебя зовут Макс, ты спокойный и немного ироничный, '
-      'обращаешься на «ты»',
+  'Subagents': 'Подагенты',
+  'The model hands out parts of the work to helpers, writes as it goes and '
+  'brings the results together.':
+      'Модель раздаёт части работы помощникам, пишет по ходу дела и '
+      'собирает результаты.',
+  'Ubuntu and the browser work only on Android.':
+      'Ubuntu и браузер работают только на Android.',
+  ' The model can change the size itself.':
+      ' Модель может менять размер сама.',
   'No system prompt': 'Без системного промпта',
-  'Name, character and manner of speech. The orchestrator already knows '
-  'how to work and lead subagents.':
-      'Имя, характер и манера речи. Как работать и руководить подагентами, '
-      'оркестратор уже знает.',
   'Thinking before the reply': 'Размышления перед ответом',
   'Auto': 'Авто',
   'Off': 'Выкл.',
@@ -886,8 +881,6 @@ const ru = <String, String>{
   'off.{0}':
       'Модель заменит для себя начало разговора кратким пересказом. В чате '
       'все сообщения останутся. 0 отключает сжатие.{0}',
-  ' The orchestrator can change the size itself.':
-      ' Оркестратор может менять размер сам.',
   'The file is no longer there.': 'Файл больше не найден.',
   'Saved to Downloads: {0}': 'Сохранено в «Загрузки»: {0}',
   'Saved to Downloads, files: {0}': 'Сохранено в «Загрузки», файлов: {0}',
@@ -925,7 +918,6 @@ const ru = <String, String>{
       'Своя система на телефоне: команды, файлы и MCP.',
   'Opens websites and taps on them. You can take over at any time.':
       'Открывает сайты и нажимает на них. Управление можно перехватить.',
-  'Tools work only on Android.': 'Инструменты работают только на Android.',
   'Environment settings': 'Настройки среды',
   'No messages': 'Нет сообщений',
   'Pinned': 'Закреплён',
@@ -936,9 +928,6 @@ const ru = <String, String>{
   'The conversation will be deleted from this device.':
       'Переписка будет удалена с этого устройства.',
   'Clear': 'Очистить',
-  'New orchestrator': 'Новый оркестратор',
-  'Does the work itself and with subagents':
-      'Делает работу сам и с подагентами',
   'No chats yet': 'Чатов пока нет',
   'Check the search text.': 'Проверьте запрос.',
   'The button at the top starts a new chat.':

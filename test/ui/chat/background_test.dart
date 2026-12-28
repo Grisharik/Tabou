@@ -1,4 +1,4 @@
-import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tabou/core/tools.dart';
@@ -55,15 +55,6 @@ void main() {
     expect(find.text('Разрешить работу в фоне?'), findsNothing);
     await send('Ещё');
     expect(find.text('Разрешить работу в фоне?'), findsNothing);
-
-    await tester.tap(find.byIcon(CupertinoIcons.chat_bubble));
-    await settle(tester);
-    if (_shots) await shot(tester, 'panel_bot');
-    await tester.tap(find.byKey(const ValueKey('new-bot')));
-    await settle(tester);
-    expect(find.text('Что сделать?'), findsOneWidget);
-    expect(find.text('Оркестратор'), findsOneWidget);
-    if (_shots) await shot(tester, 'bot_empty');
     expect(tester.takeException(), isNull);
   });
 }

@@ -177,13 +177,6 @@ class _ChatsPanelState extends ConsumerState<ChatsPanel> {
               ),
             ),
             const SliverToBoxAdapter(child: SizedBox(height: 6)),
-            if (!searching)
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: EdgeInsets.fromLTRB(side + 16, 4, side + 16, 8),
-                  child: _NewBot(() => _open(newBotId())),
-                ),
-              ),
             if (loaded && shown.isEmpty)
               SliverFillRemaining(
                 hasScrollBody: false,
@@ -230,49 +223,6 @@ class _ChatsPanelState extends ConsumerState<ChatsPanel> {
           onMenu: (at) => _menu(chat, at),
         ),
       );
-}
-
-/// Starts a chat with the orchestrator.
-class _NewBot extends StatelessWidget {
-  const _NewBot(this.onTap);
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.colors;
-    return CupertinoButton(
-      key: const ValueKey('new-bot'),
-      color: Theme.of(context).brightness == Brightness.dark
-          ? c.neutralBubble
-          : c.surface,
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-      minimumSize: const Size(44, 52),
-      borderRadius: BorderRadius.circular(18),
-      onPressed: onTap,
-      child: Row(
-        children: [
-          Icon(CupertinoIcons.sparkles, size: 24, color: c.accent),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(tr('New orchestrator'),
-                    style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w600,
-                        color: c.text)),
-                Text(tr('Does the work itself and with subagents'),
-                    style: TextStyle(fontSize: 13, color: c.secondaryText)),
-              ],
-            ),
-          ),
-          Icon(CupertinoIcons.chevron_right,
-              size: 14, color: c.secondaryText),
-        ],
-      ),
-    );
-  }
 }
 
 class _Empty extends StatelessWidget {

@@ -8,9 +8,9 @@ import '../../core/models.dart';
 import '../../l10n/l10n.dart';
 import '../../state/app_state.dart';
 import '../common/theme.dart';
-import '../../agent/orchestrator_tools.dart' show sayTool;
+import '../../agent/team_tools.dart' show sayTool;
 import 'arrival.dart';
-import 'bot_rows.dart';
+import 'team_rows.dart';
 import 'chat_scroll.dart';
 import 'common.dart';
 import 'message_view.dart';
@@ -186,7 +186,7 @@ class _MessageListState extends ConsumerState<MessageList> {
     final ids = rows.ids;
     if (ids.isEmpty) {
       _splitId = null;
-      return _EmptyState(padding, bot: isBotId(conversationId));
+      return _EmptyState(padding);
     }
     _findSplit(rows);
     _check();
@@ -306,24 +306,20 @@ class _MessageItem extends ConsumerWidget {
     final verifying = streaming &&
         ref.watch(provider.select((s) => s.value?.isVerifying ?? false));
     if (message.isEvent) return EventRow(message);
-    final bot = isBotId(conversationId);
     return Arrival(
       message: message,
       child: MessageView(
         message: message,
-        bubble: bot,
         verifying: verifying,
         tools: message.toolCalls.isEmpty
             ? null
             : Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  if (bot) ...[
-                    for (final call in message.toolCalls)
-                      if (call.name == sayTool) SaidText(call),
-                    BotSteps(conversationId, message),
-                  ] else
-                    ToolCards(conversationId, message),
+                  for (final call in message.toolCalls)
+                    if (call.name == sayTool) SaidText(call),
+                  ToolCards(conversationId, message,
+                      hidden: const {sayTool, 'react'}),
                   SentFiles(conversationId, message.id),
                 ],
               ),
@@ -336,9 +332,8 @@ class _MessageItem extends ConsumerWidget {
 }
 
 class _EmptyState extends StatelessWidget {
-  const _EmptyState(this.padding, {required this.bot});
+  const _EmptyState(this.padding);
   final EdgeInsets padding;
-  final bool bot;
 
   @override
   Widget build(BuildContext context) {
@@ -350,7 +345,7 @@ class _EmptyState extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(bot ? tr('What should be done?') : tr('What shall we talk about?'),
+              Text(tr('What shall we talk about?'),
                   textAlign: TextAlign.center,
                   style: TextStyle(
                       fontSize: 22,
@@ -358,11 +353,7 @@ class _EmptyState extends StatelessWidget {
                       color: c.text)),
               const SizedBox(height: 8),
               Text(
-                  bot
-                      ? tr('The orchestrator works on its own: it writes '
-                          'as it goes, sends files and hands out tasks to '
-                          'subagents. You can write to it while it is busy.')
-                      : tr('The chat history is encrypted on this device.'),
+                  tr('The chat history is encrypted on this device.'),
                   textAlign: TextAlign.center,
                   style: TextStyle(fontSize: 15, color: c.secondaryText)),
             ],

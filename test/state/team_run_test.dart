@@ -5,7 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tabou/agent/agent_team.dart';
 import 'package:tabou/agent/agent_tool.dart';
-import 'package:tabou/agent/orchestrator_tools.dart';
+import 'package:tabou/agent/team_tools.dart';
 import 'package:tabou/core/contracts.dart';
 import 'package:tabou/core/models.dart';
 import 'package:tabou/core/tools.dart';
@@ -14,7 +14,7 @@ import 'package:tabou/state/app_state.dart';
 
 import '../support/fakes.dart';
 
-const _id = 'bot-1';
+const _id = 'c';
 
 class _Shell implements AgentTool {
   _Shell(this.name, this.group);
@@ -65,8 +65,10 @@ void main() {
         ModelInfo(id: 'off'),
       ],
     ));
-    vault.repo.agent = const AgentSettings(
-        persona: 'Тебя зовут Макс', instructions: 'Не трогай /etc');
+    vault.repo.agent = AgentSettings(
+        lastTools: ToolGroup.values.toSet(), instructions: 'Не трогай /etc');
+    await vault.repo.saveSystemPrompt(const SystemPrompt(
+        id: 's', name: 'Макс', content: 'Тебя зовут Макс', isDefault: true));
     service = FakeChatService();
     container = ProviderContainer(overrides: [
       vaultProvider.overrideWithValue(vault),
@@ -88,7 +90,7 @@ void main() {
     expect(ok(), isTrue);
   }
 
-  test('a subagent works alone, its report wakes the orchestrator', () async {
+  test('a subagent works alone, its report wakes the chat', () async {
     final release = Completer<void>();
     var turn = 0;
     service.respond = (r) async* {
@@ -126,7 +128,7 @@ void main() {
     expect(state().messages.last.content, 'Нашлись три ошибки.');
 
     final first = service.requests.first;
-    expect(first.systemPrompt, contains('You are the orchestrator'));
+    expect(first.systemPrompt, contains('# Subagents'));
     expect(first.systemPrompt, contains('Тебя зовут Макс'));
     expect(first.systemPrompt, contains('Не трогай /etc'));
     final sub = service.requests.firstWhere(_isSub);
@@ -140,7 +142,7 @@ void main() {
         startsWith('<event>\n«Проверка»'));
   });
 
-  test('the orchestrator chooses the size of its context and of a subagent',
+  test('the model chooses the size of its context and of a subagent',
       () async {
     final long = 'слово ' * 2000;
     var turn = 0, steps = 0, summaries = 0;
@@ -224,6 +226,80 @@ void main() {
     expect([for (final m in await vault.repo.messages(_id)) m.content],
         ['Сделай логотип', 'Думаю', 'синий', 'Хорошо, синий']);
     expect(turn, 2);
+  });
+
+  test('without subagents a chat hears the user and reactions, but has no '
+      'team', () async {
+    await chat.setTools(const {});
+    service.events = const [TextDelta('Раз')];
+    await chat.send('один');
+    await chat.setReaction(state().messages.last.id, '👍');
+    final release = Completer<void>();
+    var turn = 0;
+    service.respond = (r) async* {
+      if (++turn == 1) await release.future;
+      yield TextDelta('Ответ $turn');
+    };
+    final sent = chat.send('два');
+    await until(() => turn == 1);
+    await chat.send('три');
+    release.complete();
+    await sent;
+    expect([for (final m in state().messages) m.content],
+        ['один', 'Раз', 'два', 'Ответ 1', 'три', 'Ответ 2']);
+    expect(service.requests[1].messages.last.content,
+        startsWith('<reaction>👍'));
+    for (final r in service.requests) {
+      expect(r.tools, isEmpty);
+      expect(r.systemPrompt, isNot(contains('# Subagents')));
+    }
+  });
+
+  test('a model chosen during a reply gets the next message, subagents keep '
+      'theirs', () async {
+    await vault.repo.saveProvider(const ProviderConfig(
+      id: 'q',
+      name: 'Other',
+      kind: ApiKind.openai,
+      baseUrl: 'https://other.invalid/v1',
+      models: [ModelInfo(id: 'x', enabled: true)],
+    ));
+    container.invalidate(providersProvider);
+    await container.read(providersProvider.future);
+    final release = Completer<void>();
+    var sub = 0;
+    service.respond = (r) async* {
+      if (_isSub(r)) {
+        if (++sub == 1) {
+          await release.future;
+          yield _call('s', 'missing');
+        } else {
+          yield const TextDelta('Отчёт');
+        }
+      } else if (r.messages.length == 1) {
+        yield _call('1', 'agent_start', {'name': 'А', 'task': 'т'});
+      } else {
+        yield const TextDelta('Жду');
+      }
+    };
+    final sent = chat.send('Начни');
+    await until(() => state().messages.lastOrNull?.content == 'Жду');
+    await chat.setModel(const ModelRef('q', 'x'));
+    await chat.send('секрет');
+    await until(() => service.requests.last.modelId == 'x');
+    release.complete();
+    await sent;
+    final asked = [
+      for (final (i, r) in service.requests.indexed)
+        if (r.messages.any((m) => m.content == 'секрет'))
+          (service.providers[i].id, r.modelId),
+    ];
+    expect(asked, isNotEmpty);
+    expect(asked.toSet(), {('q', 'x')});
+    expect([
+      for (final (i, r) in service.requests.indexed)
+        if (_isSub(r)) service.providers[i].id,
+    ], ['p', 'p']);
   });
 
   test('the model learns of reactions with the next message', () async {

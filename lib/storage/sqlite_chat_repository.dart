@@ -10,7 +10,7 @@ import '../core/tools.dart';
 import '../l10n/l10n.dart';
 import 'storage_exceptions.dart';
 
-const _schemaVersion = 8;
+const _schemaVersion = 9;
 const _previewLength = 120;
 const _sqliteMagic = 'SQLite format 3\u0000';
 
@@ -92,7 +92,7 @@ CREATE TABLE files(
 );
 ''';
 
-/// Version 5: orchestrator chats.
+/// Version 5: reactions and events.
 const _schema5 = '''
 ALTER TABLE messages ADD COLUMN reaction TEXT;
 ALTER TABLE messages ADD COLUMN event INTEGER NOT NULL DEFAULT 0;
@@ -111,6 +111,12 @@ ALTER TABLE files ADD COLUMN caption TEXT NOT NULL DEFAULT '';
 
 const _schema8 = '''
 ALTER TABLE conversations ADD COLUMN image_limit INTEGER;
+''';
+
+const _schema9 = '''
+UPDATE conversations
+SET tools = CASE tools WHEN '' THEN 'agents' ELSE tools || ',agents' END
+WHERE id LIKE 'bot-%';
 ''';
 
 /// [ChatRepository] on a SQLite3MultipleCiphers database encrypted as a whole.
@@ -204,9 +210,21 @@ class SqliteChatRepository implements ChatRepository {
       if (version < 5) db.execute(_schema5);
       if (version < 6) db.execute(_schema6);
       if (version < 7) db.execute(_schema7);
-      db.execute(_schema8);
+      if (version < 8) db.execute(_schema8);
+      db.execute(_schema9);
+      _keepPersona(db);
       db.userVersion = _schemaVersion;
     });
+  }
+
+  static void _keepPersona(Database db) {
+    final text = _setting(db, 'agent')?['persona'];
+    if (text is! String || text.trim().isEmpty) return;
+    db.execute(
+        'INSERT INTO system_prompts(id, name, content, is_default) '
+        "SELECT 'persona', ?1, ?2, 0 WHERE NOT EXISTS("
+        'SELECT 1 FROM system_prompts WHERE content = ?2)',
+        [tr('Persona'), text]);
   }
 
   static void _transaction(Database db, void Function() body) {

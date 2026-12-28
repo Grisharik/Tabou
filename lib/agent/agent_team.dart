@@ -21,7 +21,7 @@ enum AgentPhase {
 }
 
 /// A worker with its own conversation. Lives only in memory: what matters of
-/// it is in the reports the orchestrator gets.
+/// it is in the reports.
 class SubAgent {
   SubAgent._({
     required this.id,
@@ -35,7 +35,7 @@ class SubAgent {
   final String id, name, task, model, systemPrompt;
   final List<AgentTool> tools;
 
-  /// The size the orchestrator chose for its context, see [compactLimit].
+  /// The size chosen for its context, see [compactLimit].
   final int? compactAt;
   final _compactor = Compactor();
   int _nextId = 0;
@@ -63,7 +63,7 @@ class AgentTeamException implements Exception {
 
 /// What the team needs from the chat it belongs to.
 abstract interface class AgentHost {
-  Stream<ChatEvent> askModel(ChatRequest request);
+  Stream<ChatEvent> askModel(SubAgent agent, ChatRequest request);
 
   /// How many tokens [agent] may send, null for no limit.
   int? compactLimitOf(SubAgent agent);
@@ -75,7 +75,7 @@ abstract interface class AgentHost {
       SubAgent agent, ToolCall call, Future<void> cancelled);
 }
 
-/// The subagents of one orchestrator chat.
+/// The subagents of one chat.
 class AgentTeam extends ChangeNotifier {
   AgentTeam(this._host, {Future<void> Function(Duration)? sleep})
       : _sleep = sleep ?? Future<void>.delayed;
@@ -90,14 +90,14 @@ class AgentTeam extends ChangeNotifier {
   List<SubAgent> get agents => List.unmodifiable(_agents);
   Iterable<SubAgent> get working => _agents.where((a) => a.isWorking);
 
-  /// Finished ones the orchestrator has not heard of yet.
+  /// Finished ones the model of the chat has not heard of yet.
   final _news = <SubAgent>[];
   Completer<void> _wake = Completer();
   bool _disposed = false;
 
   bool get hasNews => _news.isNotEmpty;
 
-  /// Completes when there is something new to tell the orchestrator.
+  /// Completes when there is something new to tell the model.
   Future<void> get woken => _wake.future;
   void wake() {
     if (!_wake.isCompleted) _wake.complete();
@@ -296,7 +296,7 @@ class AgentTeam extends ChangeNotifier {
         _changed();
       },
       ask: (system, text) => collectText(
-          _host.askModel(ChatRequest(
+          _host.askModel(a, ChatRequest(
             modelId: a.model,
             systemPrompt: system,
             messages: [_message(a, MessageRole.user, text)],
@@ -319,7 +319,7 @@ class AgentTeam extends ChangeNotifier {
     var truncated = false;
     final done = Completer<void>();
     final sub = _host
-        .askModel(ChatRequest(
+        .askModel(a, ChatRequest(
       modelId: a.model,
       messages: pairToolMessages(contextOf(a.messages, _host.imageLimit)
           .where((m) => !m.isEmpty)
