@@ -2,30 +2,35 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../agent/sandbox/chat_files.dart';
 import '../core/contracts.dart';
+import '../core/models.dart';
 import '../l10n/l10n.dart';
 
 /// Files in one message.
 const maxFilesPerMessage = 10;
 
-/// As much as the model may send back. A file is held in memory on its way.
-const maxFileSize = 50 * 1024 * 1024;
-
 final filePickerProvider = Provider<FilePicker>((_) => FilePicker());
+
+ProviderException fileTooLarge(String name) =>
+    ProviderException(tr('The file “{0}” is larger than 2 GB.', [name]));
 
 /// A file chosen for the next message.
 @immutable
 class DraftFile {
-  const DraftFile(this.name, this.data, {this.isPlaced = false});
+  const DraftFile(this.name, this.open, {this.size, this.stored});
   final String name;
-  final Uint8List data;
+  final Stream<Uint8List> Function() open;
 
-  /// It is in the environment already, under [name].
-  final bool isPlaced;
+  /// Null when the app that has the file does not say.
+  final int? size;
+
+  /// Set once it is in the environment, under [name].
+  final StoredFile? stored;
 }
 
-/// The system file picker, which needs no permission. Files are read straight
-/// into memory, so no unencrypted copy is left behind.
+/// The system file picker, which needs no permission. Files are read piece by
+/// piece, so no unencrypted copy is left behind.
 class FilePicker {
   static const _channel = MethodChannel('tabou/pick');
 
@@ -49,21 +54,32 @@ class FilePicker {
     } finally {
       _open = false;
     }
-    // One at a time: together they may not fit into the memory of Java.
     final files = <DraftFile>[];
     for (final f in chosen) {
       final name = f['name']! as String;
-      try {
-        files.add(DraftFile(
-            name,
-            (await _channel.invokeMethod<Uint8List>(
-                'read', {'uri': f['uri'], 'max': maxFileSize}))!));
-      } on PlatformException catch (e) {
-        throw ProviderException(e.code == 'too_large'
-            ? tr('The file “{0}” is larger than 50 MB.', [name])
-            : tr('Could not read the file “{0}”.', [name]));
-      }
+      final uri = f['uri']! as String;
+      final size = f['size'] as int?;
+      if (size != null && size > maxFileSize) throw fileTooLarge(name);
+      files.add(DraftFile(name, () => _read(uri, name), size: size));
     }
     return files;
+  }
+
+  static Stream<Uint8List> _read(String uri, String name) async* {
+    int? id;
+    try {
+      id = await _channel.invokeMethod<int>('open', {'uri': uri});
+      while (true) {
+        final part = await _channel.invokeMethod<Uint8List>('read', {'id': id});
+        if (part == null || part.isEmpty) return;
+        yield part;
+      }
+    } on PlatformException {
+      throw ProviderException(tr('Could not read the file “{0}”.', [name]));
+    } finally {
+      if (id != null) {
+        _channel.invokeMethod<void>('close', {'id': id}).ignore();
+      }
+    }
   }
 }

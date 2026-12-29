@@ -51,6 +51,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   List<ChatImage> _images = const [];
   List<DraftFile> _files = const [];
   bool _sending = false;
+  final _progress = ValueNotifier<(DraftFile, int)?>(null);
+  final _dropped = <DraftFile>{};
 
   /// What was typed before edit mode replaced it.
   String _draft = '';
@@ -67,6 +69,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     _focus.dispose();
     _scroll.dispose();
     _composerHeight.dispose();
+    _progress.dispose();
     super.dispose();
   }
 
@@ -103,19 +106,33 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       return;
     }
     if (files.isNotEmpty) {
+      final chat = _chat;
+      final chosen = files;
+      List<DraftFile> kept() => [
+            for (final (i, f) in files.indexed)
+              if (!_dropped.contains(chosen[i])) f,
+          ];
+      _dropped.clear();
       setState(() => _sending = true);
-      final placed = await _guard(() async {
-        for (final (i, file) in files.indexed) {
-          // One that is there already is not sent twice after a failure.
-          files = [...files]..[i] = await _chat.placeFile(file);
-        }
-      });
+      final placed = await _guard(() => chat.placeFiles(chosen,
+          onPlaced: (i, file) => files = [...files]..[i] = file,
+          onProgress: (file, bytes) {
+            if (mounted) _progress.value = (file, bytes);
+          },
+          isDropped: _dropped.contains,
+          afterwards: () async {
+            if (!mounted && kept().isNotEmpty) {
+              await chat.send(text, images: images, files: kept());
+            }
+          }));
       if (!mounted) return;
+      files = kept();
+      _progress.value = null;
       setState(() {
         _sending = false;
         _files = placed ? const [] : files;
       });
-      if (!placed) return;
+      if (!placed || files.isEmpty) return;
     }
     // What was typed while the files were on their way stays.
     if (_text.text == text) _text.clear();
@@ -203,6 +220,14 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       }
     });
   }
+
+  void _removeFile(DraftFile file) => setState(() {
+        if (_sending) _dropped.add(file);
+        _files = [
+          for (final f in _files)
+            if (!identical(f, file)) f,
+        ];
+      });
 
   void _startEdit(ChatMessage m) {
     if (_editing == null) _draft = _text.text;
@@ -412,13 +437,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                 ]),
             files: _files,
             sending: _sending,
+            fileProgress: _progress,
             onAddFiles: ref.watch(filePickerProvider).isAvailable && !_sending
                 ? _addFiles
                 : null,
-            onRemoveFile: (file) => setState(() => _files = [
-                  for (final f in _files)
-                    if (!identical(f, file)) f,
-                ]),
+            onRemoveFile: _removeFile,
           ),
         ],
       ),

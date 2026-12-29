@@ -686,7 +686,7 @@ const ru = <String, String>{
       'Ответ обрезан: достигнут лимит токенов.',
   'The work was stopped.': 'Работа остановлена.',
   'Could not open the file picker.': 'Не удалось открыть выбор файлов.',
-  'The file “{0}” is larger than 50 MB.': 'Файл «{0}» больше 50 МБ.',
+  'The file “{0}” is larger than 2 GB.': 'Файл «{0}» больше 2 ГБ.',
   'Could not read the file “{0}”.': 'Не удалось прочитать файл «{0}».',
   'Could not save the file. Check the free space.':
       'Не удалось сохранить файл. Проверьте свободное место.',
@@ -906,6 +906,7 @@ const ru = <String, String>{
   '{0} B': '{0} Б',
   'KB': 'КБ',
   'MB': 'МБ',
+  'GB': 'ГБ',
   'Close the chat list': 'Закрыть список чатов',
   'In the queue': 'В очереди',
   'Waiting for permission': 'Ждёт разрешения',

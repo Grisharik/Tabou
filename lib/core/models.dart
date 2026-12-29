@@ -376,6 +376,19 @@ class ChatFile {
 }
 
 @immutable
+class StoredFile {
+  const StoredFile(
+      {required this.id,
+      required this.key,
+      required this.size,
+      required this.head});
+  final String id;
+  final Uint8List key;
+  final int size;
+  final Uint8List head;
+}
+
+@immutable
 class ChatMessage {
   const ChatMessage({
     required this.id,

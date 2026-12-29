@@ -48,6 +48,8 @@ void main() {
     repo = SqliteChatRepository.open(file, _key);
   }
 
+  Directory folder() => SqliteChatRepository.filesFolder(file);
+
   Future<List<String>> ids([String chat = 'c']) async =>
       [for (final m in await repo.messages(chat)) m.id];
 
@@ -316,8 +318,8 @@ void main() {
         ],
         toolResult: const ToolResultInfo(callId: '1', status: ToolStatus.ok));
     await repo.saveMessage(m, fileData: [
-      Uint8List.fromList([1, 2]),
-      Uint8List.fromList([3]),
+      await repo.storeFile(Stream.value(Uint8List.fromList([1, 2]))),
+      await repo.storeFile(Stream.value(Uint8List.fromList([3]))),
     ]);
     await repo.saveMessage(m);
     reopen();
@@ -328,6 +330,72 @@ void main() {
     expect(await repo.fileData('m', 1), [3]);
     await repo.deleteMessage('m');
     expect(await repo.fileData('m', 0), isNull);
+    expect(folder().listSync(), isEmpty);
+  });
+
+  test('large files are stored encrypted, in parts and apart', () async {
+    await repo.saveConversation(_chat('c'));
+    final part = Uint8List.fromList(
+        List.generate(3 << 20, (i) => 'SECRET-TEXT '.codeUnitAt(i % 12)));
+    final stored = await repo.storeFile(Stream.fromIterable([
+      for (var i = 0; i < 20; i++) part,
+    ]));
+    expect((stored.size, stored.head.length), (60 << 20, 1 << 20));
+    final before = file.lengthSync();
+    await repo.saveMessage(
+        ChatMessage(
+            id: 'm',
+            conversationId: 'c',
+            role: MessageRole.user,
+            content: '',
+            createdAt: _t,
+            files: [ChatFile(name: 'big', size: stored.size)]),
+        fileData: [stored]);
+    expect(file.lengthSync(), lessThan(before + (1 << 20)));
+    final lost = await repo.storeFile(Stream.value(part));
+    final unused = await repo.storeFile(Stream.value(part));
+    await repo.discardFile(unused);
+    expect(folder().listSync(), hasLength(2));
+    expect(lost.id, isNot(stored.id));
+    reopen();
+    final kept = folder().listSync().single as File;
+    final start = latin1.decode(kept.readAsBytesSync().sublist(0, 4 << 20));
+    expect(start.contains('SECRET'), isFalse);
+    expect(start.startsWith('SQLite format 3'), isFalse);
+    var size = 0;
+    await for (final p in (await repo.openFile('m', 0))!) {
+      expect(p.length, lessThanOrEqualTo(1 << 20));
+      size += p.length;
+    }
+    expect(size, 60 << 20);
+
+    await expectLater(
+        repo.storeFile(() async* {
+          yield part;
+          throw const FormatException();
+        }()),
+        throwsFormatException);
+    expect(folder().listSync(), hasLength(1));
+    await repo.deleteConversation('c');
+    expect(folder().listSync(), isEmpty);
+  });
+
+  test('files of version 9 stay readable', () async {
+    await repo.saveConversation(_chat('c'));
+    await repo.saveMessage(_msg('m', ''));
+    repo.close();
+    final hex = [for (final b in _key) b.toRadixString(16).padLeft(2, '0')];
+    sqlite3.open(file.path)
+      ..execute('PRAGMA key = "x\'${hex.join()}\'"')
+      ..execute('ALTER TABLE files DROP COLUMN store_id')
+      ..execute('ALTER TABLE files DROP COLUMN store_key')
+      ..execute('INSERT INTO files(message_id, position, name, size, data) '
+          "VALUES('m', 0, 'a', 2, x'0102')")
+      ..userVersion = 9
+      ..close();
+    repo = SqliteChatRepository.open(file, _key);
+    expect(await repo.fileData('m', 0), [1, 2]);
+    expect((await repo.messages('c')).single.files.single.name, 'a');
   });
 
   test('a database of version 1 is upgraded in place', () async {
@@ -372,6 +440,8 @@ void main() {
         'agent',
         '{"persona":"Тебя зовут Макс","lastTools":["browser"]}',
       ])
+      ..execute('ALTER TABLE files DROP COLUMN store_id')
+      ..execute('ALTER TABLE files DROP COLUMN store_key')
       ..userVersion = 8
       ..close();
     repo = SqliteChatRepository.open(file, _key);

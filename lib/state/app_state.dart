@@ -14,7 +14,6 @@ import '../agent/team_tools.dart';
 import '../agent/compaction.dart';
 import '../agent/prompt.dart';
 import '../agent/sandbox/chat_files.dart';
-import '../agent/sandbox/image_info.dart';
 import '../agent/sandbox/sandbox.dart';
 import '../agent/sandbox/sandbox_tools.dart';
 import '../core/contracts.dart';
@@ -22,6 +21,7 @@ import '../core/models.dart';
 import '../core/tools.dart';
 import '../l10n/l10n.dart';
 import '../providers/providers.dart';
+import '../storage/storage_exceptions.dart';
 import 'agent_state.dart';
 import 'background_work.dart';
 import 'file_picker.dart';
@@ -40,18 +40,38 @@ final activeRepliesProvider = Provider((_) => ActiveReplies());
 
 class ActiveReplies {
   final _stops = <String, Future<void> Function()>{};
+  final _uploads = <Object, (String, void Function())>{};
   void register(String conversationId, Future<void> Function() stop) =>
       _stops[conversationId] = stop;
   void unregister(String conversationId) {
-    if (_stops.remove(conversationId) != null && _stops.isEmpty) onIdle?.call();
+    if (_stops.remove(conversationId) != null) _checkIdle();
+  }
+
+  void Function() registerUpload(
+      String conversationId, void Function() stop) {
+    final key = Object();
+    _uploads[key] = (conversationId, stop);
+    return () {
+      if (_uploads.remove(key) != null) _checkIdle();
+    };
+  }
+
+  void _checkIdle() {
+    if (_stops.isEmpty && _uploads.isEmpty) onIdle?.call();
   }
 
   /// Called when the last reply has ended.
   void Function()? onIdle;
-  Iterable<String> get running => _stops.keys;
+  Iterable<String> get running => {
+        ..._stops.keys,
+        for (final (id, _) in _uploads.values) id,
+      };
   Future<void> stop(String conversationId) async =>
       _stops[conversationId]?.call();
   Future<void> stopAll() async {
+    for (final (_, stop) in _uploads.values.toList()) {
+      stop();
+    }
     for (final s in _stops.values.toList()) {
       await s();
     }
@@ -745,19 +765,18 @@ class ChatController extends AsyncNotifier<ChatState> {
       await _repo?.saveMessage(m);
     }
     await _repo
-        ?.saveMessage(msg, fileData: [for (final f in files) f.data]);
+        ?.saveMessage(msg, fileData: [for (final f in files) f.stored!]);
     _setMessages([..._s?.messages ?? const [], msg]);
     if (_run != null) return _team.wake();
     await _generate(choice);
   }
 
   static ChatFile _describe(DraftFile f) {
-    var size = imageSize(f.data);
-    // Decoding more could take all the memory of the phone.
-    if (size != null && size.$1 * size.$2 > 50 * 1000 * 1000) size = null;
+    final stored = f.stored!;
+    final size = pictureSize(stored);
     return ChatFile(
         name: f.name,
-        size: f.data.length,
+        size: stored.size,
         width: size?.$1,
         height: size?.$2);
   }
@@ -773,21 +792,94 @@ class ChatController extends AsyncNotifier<ChatState> {
     await checkSandbox(ref.read(sandboxProvider));
   }
 
-  /// Puts [file] into the folder of this chat, where the model works. The
-  /// result has the name it got there. Turns the environment on for the chat.
-  Future<DraftFile> placeFile(DraftFile file) async {
-    if (file.isPlaced) return file;
+  /// Puts [files] into the folder of this chat, where the model works, and
+  /// keeps an encrypted copy. [onPlaced] gets each with the name it got there.
+  /// Turns the environment on for the chat. Leaves out what [isDropped] names.
+  /// The storage stays open until [afterwards] has ended.
+  Future<void> placeFiles(List<DraftFile> files,
+      {required void Function(int index, DraftFile placed) onPlaced,
+      void Function(DraftFile file, int bytes)? onProgress,
+      bool Function(DraftFile file)? isDropped,
+      Future<void> Function()? afterwards}) async {
+    final active = ref.read(activeRepliesProvider);
+    final background = ref.read(backgroundWorkProvider);
+    final keepAlive = ref.keepAlive();
+    final work = newId();
+    final stop = Completer<void>();
+    final release = active.registerUpload(conversationId, () {
+      if (!stop.isCompleted) stop.complete();
+    });
+    background.begin(work);
     try {
-      final name = await putFile(ref.read(sandboxProvider),
-          chatFolder(conversationId), file.name, file.data);
+      for (final (i, file) in files.indexed) {
+        if (file.stored != null || (isDropped?.call(file) ?? false)) continue;
+        final placed = await _placeFile(file, stop,
+            onProgress: (bytes) => onProgress?.call(file, bytes),
+            isDropped: () => isDropped?.call(file) ?? false);
+        if (placed != null) onPlaced(i, placed);
+      }
       final tools = _s?.conversation.tools ?? const {};
       if (!tools.contains(ToolGroup.sandbox)) {
         await _updateConversation(
             (c) => c.copyWith(tools: {...tools, ToolGroup.sandbox}));
       }
-      return DraftFile(name, file.data, isPlaced: true);
+      await afterwards?.call();
     } on SandboxException catch (e) {
       throw ProviderException(e.message);
+    } on StorageException catch (e) {
+      throw ProviderException(e.message);
+    } finally {
+      release();
+      background.end(work);
+      keepAlive.close();
+    }
+  }
+
+  Future<DraftFile?> _placeFile(DraftFile file, Completer<void> stop,
+      {required void Function(int bytes) onProgress,
+      required bool Function() isDropped}) async {
+    final repo = _repo;
+    if (repo == null) throw ProviderException(tr('The storage is locked.'));
+    final upload = SandboxUpload(ref.read(sandboxProvider),
+        chatFolder(conversationId), file.name, newId(),
+        cancelled: stop.future);
+    void check() {
+      if (stop.isCompleted) {
+        throw ProviderException(tr('The work was stopped.'));
+      }
+      if (isDropped()) throw const _Dropped();
+    }
+
+    Stream<Uint8List> pass() async* {
+      var sent = 0;
+      await for (final part in file.open()) {
+        check();
+        sent += part.length;
+        if (sent > maxFileSize) throw fileTooLarge(file.name);
+        await upload.add(part);
+        onProgress(sent);
+        yield part;
+      }
+    }
+
+    StoredFile? stored;
+    var done = false;
+    try {
+      stored = await repo.storeFile(pass());
+      check();
+      final name = await upload.finish();
+      done = true;
+      return DraftFile(name, file.open, size: stored.size, stored: stored);
+    } on _Dropped {
+      return null;
+    } on SandboxException {
+      check();
+      rethrow;
+    } finally {
+      if (!done) {
+        await upload.abort();
+        if (stored != null) await repo.discardFile(stored);
+      }
     }
   }
 
@@ -1355,7 +1447,7 @@ class ChatController extends AsyncNotifier<ChatState> {
       );
 
   Future<void> _addMessage(ChatMessage m,
-      {List<Uint8List> fileData = const []}) async {
+      {List<StoredFile> fileData = const []}) async {
     // Files are read back from the database as soon as they are shown.
     if (fileData.isNotEmpty) await _repo?.saveMessage(m, fileData: fileData);
     if (!ref.mounted) return;
@@ -1580,7 +1672,7 @@ class ChatController extends AsyncNotifier<ChatState> {
       });
       if (!ref.mounted) return;
       await _addMessage(fileData: [
-        for (final (_, data) in output.files) data,
+        for (final (_, stored) in output.files) stored,
       ], ChatMessage(
         id: newId(),
         conversationId: conversationId,
@@ -1641,15 +1733,35 @@ class ChatController extends AsyncNotifier<ChatState> {
         }
       }
     }
+    final repo = _repo;
+    final stored = <StoredFile>[];
+    Future<void> discard() async {
+      for (final file in stored) {
+        await repo?.discardFile(file);
+      }
+    }
+
     try {
-      final output = await Future.any([
-        tool.run(
-          args,
-          ToolContext(cancelled: cancelSignal, onProgress: onProgress),
-        ),
-        cancelSignal.then((_) => null),
-      ]);
-      if (output == null) return stopped;
+      final work = tool.run(
+        args,
+        ToolContext(
+            cancelled: cancelSignal,
+            onProgress: onProgress,
+            storeFile: (data) async {
+              if (repo == null) {
+                throw StorageException(tr('The storage is locked.'));
+              }
+              final file = await repo.storeFile(data);
+              stored.add(file);
+              return file;
+            }),
+      );
+      final output =
+          await Future.any([work, cancelSignal.then((_) => null)]);
+      if (output == null) {
+        work.then((_) => discard(), onError: (_) => discard()).ignore();
+        return stopped;
+      }
       return (output, output.isError ? ToolStatus.error : ToolStatus.ok);
     } catch (e) {
       return failed('The tool failed: $e');
@@ -1780,6 +1892,10 @@ class _Run {
   void cancel() {
     if (!cancelled) _cancel.complete();
   }
+}
+
+class _Dropped implements Exception {
+  const _Dropped();
 }
 
 class _PendingApproval {

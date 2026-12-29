@@ -11,7 +11,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:tabou/core/contracts.dart';
 import 'package:tabou/core/models.dart';
 import 'package:tabou/core/tools.dart';
-import 'package:tabou/state/file_picker.dart';
 
 import 'harness.dart';
 
@@ -186,8 +185,8 @@ void main() {
       final docs = Harness(providers: const [plain]);
       final data = Uint8List(248000);
       docs.filePicker.files = [
-        DraftFile('Договор аренды 2026.pdf', data),
-        DraftFile('данные.csv', data),
+        draft('Договор аренды 2026.pdf', data),
+        draft('данные.csv', data),
       ];
       await docs.seed([], groups: {ToolGroup.sandbox});
       await docs.vault.repo.saveMessage(
@@ -201,7 +200,10 @@ void main() {
                 ChatFile(name: 'Договор аренды.pdf', size: 2480000),
                 ChatFile(name: 'данные.csv', size: 14200),
               ]),
-          fileData: [data, data]);
+          fileData: [
+            docs.vault.repo.store(data),
+            docs.vault.repo.store(data),
+          ]);
       await docs.pump(tester, brightness: b);
       await tester.tap(find.byIcon(CupertinoIcons.plus));
       await settle(tester);

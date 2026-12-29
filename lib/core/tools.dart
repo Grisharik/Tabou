@@ -88,7 +88,7 @@ class ToolOutput {
   final List<ChatImage> images;
 
   /// Shown to the user in the chat.
-  final List<(ChatFile, Uint8List)> files;
+  final List<(ChatFile, StoredFile)> files;
   final bool isError;
 }
 

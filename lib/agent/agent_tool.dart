@@ -1,5 +1,7 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
+import '../core/models.dart';
 import '../core/tools.dart';
 
 /// Something the model can do. Implementations never check rules or ask the
@@ -25,7 +27,8 @@ abstract interface class AgentTool {
 }
 
 class ToolContext {
-  ToolContext({required this.cancelled, required this.onProgress});
+  ToolContext(
+      {required this.cancelled, required this.onProgress, this.storeFile});
 
   /// Completes when the user stops the run. The tool must then end promptly
   /// and leave nothing running that belongs to this call.
@@ -33,6 +36,8 @@ class ToolContext {
 
   /// Replaces the live output shown in the card.
   final void Function(String text) onProgress;
+
+  final Future<StoredFile> Function(Stream<Uint8List> data)? storeFile;
 }
 
 /// One line for the user about [call]; falls back to its name.

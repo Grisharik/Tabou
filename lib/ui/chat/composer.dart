@@ -1,4 +1,5 @@
 import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
@@ -37,6 +38,7 @@ class Composer extends ConsumerWidget {
     this.files = const [],
     this.onAddFiles,
     this.onRemoveFile,
+    this.fileProgress,
     this.sending = false,
     super.key,
   });
@@ -64,6 +66,8 @@ class Composer extends ConsumerWidget {
   /// Null where the app has no file picker.
   final VoidCallback? onAddFiles;
   final ValueChanged<DraftFile>? onRemoveFile;
+
+  final ValueListenable<(DraftFile, int)?>? fileProgress;
 
   /// The files are on their way into the environment.
   final bool sending;
@@ -122,8 +126,8 @@ class Composer extends ConsumerWidget {
                                           onRemoveImage?.call(i)),
                                 if (files.isNotEmpty)
                                   DraftFiles(files,
-                                      onRemove:
-                                          sending ? null : onRemoveFile),
+                                      progress: fileProgress,
+                                      onRemove: (f) => onRemoveFile?.call(f)),
                               ],
                               _InputRow(
                                 controller: controller,
