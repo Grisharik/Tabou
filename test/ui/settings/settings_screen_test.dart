@@ -88,6 +88,32 @@ void main() {
     expect(await vault.repo.providers(), isEmpty);
   });
 
+  testWidgets('returning the reasoning is on for DeepSeek and can be switched',
+      (tester) async {
+    usePhone(tester);
+    final vault = FakeVault();
+    await vault.repo.saveProvider(const ProviderConfig(
+        id: 'p',
+        name: 'Мой',
+        kind: ApiKind.openai,
+        baseUrl: 'https://api.deepseek.com'));
+    await tester.pumpWidget(testApp(const SettingsScreen(), vault: vault));
+    await settle(tester);
+    await tester.tapAndSettle(find.text('Мой'));
+    final toggle = find.byKey(const ValueKey('returnReasoning'));
+    await tester.scrollUntilVisible(toggle, 200,
+        scrollable: find.byType(Scrollable).last);
+    await settle(tester);
+    expect(tester.widget<GlassSwitch>(toggle).value, isTrue);
+    await tester.tapAndSettle(toggle);
+    expect(tester.widget<GlassSwitch>(toggle).value, isFalse);
+    await tester.tapAndSettle(_save);
+    final saved = (await vault.repo.providers()).single;
+    expect((saved.returnReasoning, saved.returnsReasoning), (false, false));
+    final again = ProviderConfig.fromJson(saved.toJson());
+    expect(again.returnReasoning, isFalse);
+  });
+
   testWidgets('rejects a bad address', (tester) async {
     usePhone(tester);
     final vault = FakeVault();

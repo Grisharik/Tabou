@@ -1181,4 +1181,12 @@ const zh = <String, String>{
   'The model replaces the older messages with a summary for itself. They '
   'stay in the chat.':
       '模型会用摘要替代较早的消息，这些消息仍保留在对话中。',
+  'Return reasoning': '回传思考过程',
+  'Every request carries the model’s reasoning from its earlier replies, '
+      'which uses more tokens. DeepSeek requires this in chats with tools; '
+      'some other servers reject it.':
+      '每次请求都会附带模型先前回复中的思考过程，会消耗更多 token。'
+          'DeepSeek 在使用工具的聊天中要求这样做，其他一些服务器则会拒绝。',
+  'Turn on “Return reasoning” in the settings of this provider.':
+      '请在该提供商的设置中打开“回传思考过程”。',
 };

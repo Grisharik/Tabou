@@ -385,6 +385,39 @@ void main() {
     expect(state().messages[2].content, 'два');
   });
 
+  test('a subagent returns its reasoning too', () async {
+    await vault.repo.saveProvider(const ProviderConfig(
+      id: 'p',
+      name: 'Local',
+      kind: ApiKind.openai,
+      baseUrl: 'https://example.invalid/v1',
+      returnReasoning: true,
+      models: [ModelInfo(id: 'm', enabled: true)],
+    ));
+    container.invalidate(providersProvider);
+    await container.read(providersProvider.future);
+    vault.repo.agent = const AgentSettings();
+    var lead = 0, sub = 0;
+    service.respond = (r) async* {
+      if (_isSub(r)) {
+        yield const ReasoningDelta('думаю');
+        if (sub++ == 0) {
+          yield _call('s1', 'unknown_tool');
+        } else {
+          yield const TextDelta('Готово');
+        }
+      } else if (lead++ == 0) {
+        yield _call('1', 'agent_start',
+            {'name': 'А', 'task': 'Б', 'tools': <String>[]});
+      } else {
+        yield const TextDelta('Ладно');
+      }
+    };
+    await chat.send('Начни');
+    final last = service.requests.lastWhere(_isSub);
+    expect(last.messages[1].replay, {'reasoning_content': 'думаю'});
+  });
+
   test('actions of a subagent follow the rules and ask in its name', () async {
     service.respond = (r) async* {
       final calls = r.messages.where((m) => m.toolResult != null).length;

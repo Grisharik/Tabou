@@ -39,6 +39,7 @@ class _ProviderEditorScreenState extends ConsumerState<ProviderEditorScreen> {
   late List<ModelInfo> _models = widget.initial.models;
   late bool _isNew = widget.isNew;
   late final bool _grok = widget.initial.grokSubscription;
+  late bool? _returnReasoning = widget.initial.returnReasoning;
   late String _saved = _snapshot();
 
   bool _fetching = false;
@@ -70,6 +71,7 @@ class _ProviderEditorScreenState extends ConsumerState<ProviderEditorScreen> {
       privacy: _privacy,
       models: _models,
       grokSubscription: _grok,
+      returnReasoning: _returnReasoning,
     );
   }
 
@@ -301,6 +303,30 @@ class _ProviderEditorScreenState extends ConsumerState<ProviderEditorScreen> {
               )
             else
               Note(privacyModeText[PrivacyMode.standard]!.$2),
+            if (draft.canReturnReasoning)
+              Section(
+                header: tr('Reasoning'),
+                footer: tr('Every request carries the model’s reasoning from '
+                    'its earlier replies, which uses more tokens. DeepSeek '
+                    'requires this in chats with tools; some other servers '
+                    'reject it.'),
+                children: [
+                  MergeSemantics(
+                    child: Row2(
+                      title: tr('Return reasoning'),
+                      trailing: GlassSwitch(
+                        key: const ValueKey('returnReasoning'),
+                        value: draft.returnsReasoning,
+                        activeColor: c.secure,
+                        onChanged: (v) {
+                          _returnReasoning = v;
+                          _changed();
+                        },
+                      ),
+                    ),
+                  ),
+                ],
+              ),
           ],
           Section(
             header: tr('Models'),
