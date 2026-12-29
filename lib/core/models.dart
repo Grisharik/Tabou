@@ -131,6 +131,7 @@ class ProviderConfig {
     this.privacy = PrivacyMode.standard,
     this.models = const [],
     this.grokSubscription = false,
+    this.returnReasoning,
     this.account,
   });
 
@@ -147,6 +148,18 @@ class ProviderConfig {
 
   /// Uses the Grok subscription of [account] instead of an API key.
   final bool grokSubscription;
+
+  final bool? returnReasoning;
+
+  bool get canReturnReasoning =>
+      kind == ApiKind.openai && privacy != PrivacyMode.veniceE2ee;
+
+  bool get returnsReasoning {
+    if (!canReturnReasoning) return false;
+    final host = Uri.tryParse(baseUrl)?.host ?? '';
+    return returnReasoning ??
+        (host == 'deepseek.com' || host.endsWith('.deepseek.com'));
+  }
 
   /// Null until the user has signed in.
   final Account? account;
@@ -172,6 +185,7 @@ class ProviderConfig {
         privacy: privacy ?? this.privacy,
         models: models ?? this.models,
         grokSubscription: grokSubscription,
+        returnReasoning: returnReasoning,
         account: account == null ? this.account : account(),
       );
 
@@ -184,6 +198,7 @@ class ProviderConfig {
         'privacy': privacy.name,
         'models': [for (final m in models) m.toJson()],
         if (grokSubscription) 'grokSubscription': true,
+        'returnReasoning': ?returnReasoning,
         'account': ?account?.toJson(),
       };
 
@@ -199,6 +214,7 @@ class ProviderConfig {
             ModelInfo.fromJson((m as Map).cast<String, Object?>()),
         ],
         grokSubscription: j['grokSubscription'] as bool? ?? false,
+        returnReasoning: j['returnReasoning'] as bool?,
         account: j['account'] == null
             ? null
             : Account.fromJson((j['account']! as Map).cast<String, Object?>()),
@@ -498,6 +514,17 @@ class ChatMessage {
         reaction: reaction != null ? reaction() : this.reaction,
       );
 }
+
+List<ChatMessage> withReasoning(List<ChatMessage> messages) => [
+      for (final m in messages)
+        m.role != MessageRole.assistant || m.replay != null
+            ? m
+            : m.copyWith(
+                replay: () => {
+                      'reasoning_content':
+                          m.reasoning.isEmpty ? ' ' : m.reasoning,
+                    }),
+    ];
 
 enum AppThemeMode { system, light, dark }
 

@@ -636,11 +636,12 @@ class ChatController extends AsyncNotifier<ChatState> {
     final loaded = _s?.messages ?? const <ChatMessage>[];
     // The user may have scrolled up since.
     final ids = {for (final m in loaded) m.id};
-    return [
+    final whole = [
       for (final m in run.earlier ?? const <ChatMessage>[])
         if (!ids.contains(m.id)) m,
       ...loaded,
     ];
+    return run.choice.provider.returnsReasoning ? withReasoning(whole) : whole;
   }
 
   /// The model that will be used: the chat's own if it is still enabled,
@@ -1828,7 +1829,11 @@ class ChatController extends AsyncNotifier<ChatState> {
           ProviderException e, List<ChatMessage> sent, _Run run) =>
       [
         e.message,
-        if (const {400, 404, 415, 422}.contains(e.statusCode)) ...[
+        if (e.message.contains('reasoning_content')) ...[
+          if (run.choice.provider.canReturnReasoning &&
+              !run.choice.provider.returnsReasoning)
+            tr('Turn on “Return reasoning” in the settings of this provider.'),
+        ] else if (const {400, 404, 415, 422}.contains(e.statusCode)) ...[
           if (sent.any((m) => m.images.isNotEmpty))
             tr('The chat has photos: this model may not accept them. '
                 'Choose another one or delete the messages with photos.'),
@@ -1978,6 +1983,11 @@ class _Host implements AgentHost {
           .where((m) => m.id == agent.model)
           .firstOrNull
           ?.contextLength);
+
+  @override
+  bool returnsReasoning(SubAgent agent) =>
+      (_providers[agent] ??= _chat._run?.choice.provider)?.returnsReasoning ??
+      false;
 
   @override
   int? get imageLimit => _chat._s?.conversation.imageLimit;

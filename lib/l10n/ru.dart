@@ -1407,4 +1407,13 @@ const ru = <String, String>{
   'stay in the chat.':
       'Модель заменит для себя старые сообщения пересказом. В чате они '
       'останутся.',
+  'Return reasoning': 'Возвращать размышления',
+  'Every request carries the model’s reasoning from its earlier replies, '
+      'which uses more tokens. DeepSeek requires this in chats with tools; '
+      'some other servers reject it.':
+      'Каждый запрос несёт размышления модели из её прошлых ответов, это '
+          'тратит больше токенов. DeepSeek требует этого в чатах с '
+          'инструментами, а некоторые другие серверы такое отклоняют.',
+  'Turn on “Return reasoning” in the settings of this provider.':
+      'Включите «Возвращать размышления» в настройках этого провайдера.',
 };

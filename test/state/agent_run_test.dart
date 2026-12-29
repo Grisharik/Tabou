@@ -250,6 +250,55 @@ void main() {
     expect(sent[sent.length - 2].id, last.id);
   });
 
+  test('earlier reasoning is returned when the provider wants it', () async {
+    await setUpWith(_Tool((_, _) async => const ToolOutput('ok')),
+        rules: {RuleKey.command: RuleChoice.allow});
+    Future<List<Object?>> sentWith(ProviderConfig p) async {
+      await container.read(providersProvider.notifier).save(p);
+      service.script = [
+        [
+          const ReasoningDelta('план'),
+          call('${service.requests.length}'),
+          const ReplayEvent({'reasoning_content': 'план'}),
+        ],
+        [const ReasoningDelta('итог'), const TextDelta('Готово')],
+        [const TextDelta('Без размышлений')],
+        [const TextDelta('Да')],
+      ];
+      await chat.send('раз');
+      await chat.send('два');
+      await chat.send('три');
+      return [
+        for (final m in service.requests.last.messages)
+          if (m.role == MessageRole.assistant) m.replay,
+      ];
+    }
+
+    expect(await sentWith(_provider), [null, null, null]);
+    final deepseek = _provider.copyWith(baseUrl: 'https://api.deepseek.com');
+    expect((await sentWith(deepseek)).skip(4), [
+      {'reasoning_content': 'план'},
+      {'reasoning_content': 'итог'},
+      {'reasoning_content': ' '},
+    ]);
+    expect(state().messages.every((m) => m.replay == null), isTrue);
+  });
+
+  test('a refusal about reasoning names the switch, not the photos', () async {
+    await setUpWith(_Tool((_, _) async => const ToolOutput('ok')));
+    service.respond = (r) async* {
+      throw const ProviderException(
+          'The `reasoning_content` in the thinking mode must be passed back',
+          statusCode: 400);
+    };
+    final picture = ChatImage(bytes: Uint8List(1), width: 1, height: 1);
+    await chat.send('что тут?', images: [picture]);
+    final error = state().messages.last.error!;
+    expect(error, contains('Возвращать размышления'));
+    expect(error, isNot(contains('фото')));
+    expect(error.split('\n'), hasLength(2));
+  });
+
   test('old pictures are not sent', () async {
     await talk(0);
     await chat.setParameters(imageLimit: 1);

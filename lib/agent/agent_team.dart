@@ -70,6 +70,8 @@ abstract interface class AgentHost {
 
   int? get imageLimit;
 
+  bool returnsReasoning(SubAgent agent);
+
   /// Checks the rules, asks the user if needed, and runs [call].
   Future<(ToolOutput, ToolStatus)> runAgentTool(
       SubAgent agent, ToolCall call, Future<void> cancelled);
@@ -187,6 +189,7 @@ class AgentTeam extends ChangeNotifier {
           {List<ToolCall> toolCalls = const [],
           List<ChatImage> images = const [],
           ToolResultInfo? toolResult,
+          String reasoning = '',
           Object? replay}) =>
       ChatMessage(
         id: '${a.id}/${a._nextId++}',
@@ -197,6 +200,7 @@ class AgentTeam extends ChangeNotifier {
         toolCalls: toolCalls,
         images: images,
         toolResult: toolResult,
+        reasoning: reasoning,
         replay: replay,
       );
 
@@ -278,14 +282,17 @@ class AgentTeam extends ChangeNotifier {
 
   int _overhead(SubAgent a) =>
       overheadTokens(a.systemPrompt, [for (final t in a.tools) t.spec]);
+  List<ChatMessage> _history(SubAgent a) =>
+      _host.returnsReasoning(a) ? withReasoning(a.messages) : a.messages;
+
   int _used(SubAgent a) =>
       _overhead(a) +
-      contextOf(a.messages, _host.imageLimit)
+      contextOf(_history(a), _host.imageLimit)
           .fold(0, (sum, m) => sum + messageTokens(m));
 
   Future<void> _compact(SubAgent a, Completer<void> cancel) async {
     final summary = await a._compactor.run(
-      a.messages,
+      _history(a),
       conversationId: a.id,
       id: '${a.id}/${a._nextId++}',
       overhead: _overhead(a),
@@ -314,6 +321,7 @@ class AgentTeam extends ChangeNotifier {
 
   Future<ChatMessage?> _reply(SubAgent a, Completer<void> cancel) async {
     final text = StringBuffer();
+    final reasoning = StringBuffer();
     final calls = <ToolCall>[];
     Object? replay;
     var truncated = false;
@@ -321,7 +329,7 @@ class AgentTeam extends ChangeNotifier {
     final sub = _host
         .askModel(a, ChatRequest(
       modelId: a.model,
-      messages: pairToolMessages(contextOf(a.messages, _host.imageLimit)
+      messages: pairToolMessages(contextOf(_history(a), _host.imageLimit)
           .where((m) => !m.isEmpty)
           .toList()),
       systemPrompt: a.systemPrompt,
@@ -337,7 +345,9 @@ class AgentTeam extends ChangeNotifier {
           replay = data;
         case TruncatedEvent():
           truncated = true;
-        case ReasoningDelta() || AttestationEvent():
+        case ReasoningDelta(text: final t):
+          reasoning.write(t);
+        case AttestationEvent():
           break;
       }
     }, onError: (Object e, StackTrace s) {
@@ -354,7 +364,7 @@ class AgentTeam extends ChangeNotifier {
     if (cancel.isCompleted) return null;
     if (truncated) text.write('\n[cut off: the token limit was reached]');
     return _message(a, MessageRole.assistant, text.toString(),
-        toolCalls: calls, replay: replay);
+        toolCalls: calls, reasoning: reasoning.toString(), replay: replay);
   }
 
   void setActivity(SubAgent a, String text) {
