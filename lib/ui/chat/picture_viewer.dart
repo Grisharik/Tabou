@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/contracts.dart';
 import '../../l10n/l10n.dart';
+import '../../state/app_state.dart';
 import '../../state/file_saver.dart';
 import '../common/round_button.dart';
 import '../common/theme.dart';
@@ -15,12 +16,12 @@ import 'pictures.dart';
 
 /// Saves a file and says where it went.
 Future<void> saveFile(BuildContext context, FileSaver saver, String name,
-        Uint8List data) =>
+        Stream<Uint8List> data) =>
     saveFiles(context, saver, [(name, () async => data)]);
 
 /// Saves files one after the other and says where they went.
 Future<void> saveFiles(BuildContext context, FileSaver saver,
-    List<(String, Future<Uint8List?> Function())> files) async {
+    List<(String, Future<Stream<Uint8List>?> Function())> files) async {
   final saved = <String>[];
   String? note;
   try {
@@ -88,8 +89,10 @@ class _ViewerState extends ConsumerState<_Viewer> {
             (
               item.name,
               () async => item.fileId == null
-                  ? item.bytes
-                  : await ref.read(fileDataProvider(item.fileId!).future)
+                  ? Stream.value(item.bytes!)
+                  : await ref
+                      .read(repositoryProvider)
+                      ?.openFile(item.fileId!.$1, item.fileId!.$2)
             ),
         ],
       );

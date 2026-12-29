@@ -1,16 +1,21 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
+import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tabou/agent/agent_tool.dart';
 import 'package:tabou/agent/mcp/process_util.dart';
+import 'package:tabou/agent/sandbox/chat_files.dart';
 import 'package:tabou/agent/sandbox/sandbox.dart';
 import 'package:tabou/agent/sandbox/sandbox_tools.dart';
 import 'package:tabou/agent/sandbox/unsupported_sandbox.dart';
 import 'package:tabou/core/tools.dart';
 
 import '../support/fake_sandbox.dart';
+import '../support/fakes.dart';
 
 /// The segments of a 3x2 JPEG with an EXIF block.
 List<int> _jpegWithExif() {
@@ -29,9 +34,11 @@ void main() {
   late FakeSandbox sandbox;
   late Directory dir;
   late Map<String, AgentTool> tools;
+  late FakeRepository repo;
 
   setUp(() {
     sandbox = FakeSandbox();
+    repo = FakeRepository();
     dir = Directory.systemTemp.createTempSync('tools');
     tools = {for (final t in sandboxTools(sandbox, '${dir.path}/chat')) t.spec.name: t};
   });
@@ -46,7 +53,8 @@ void main() {
           args,
           ToolContext(
               cancelled: cancelled ?? Completer<void>().future,
-              onProgress: onProgress ?? (_) {}));
+              onProgress: onProgress ?? (_) {},
+              storeFile: repo.storeFile));
 
   Future<ToolOutput> shell(String command,
           {Map<String, Object?> more = const {}}) =>
@@ -104,13 +112,13 @@ void main() {
     File(at('a b.png')).writeAsBytesSync(png);
     var r = await run('send_file', {'path': at('a b.png')});
     expect(r.isError, isFalse, reason: r.text);
-    var (file, data) = r.files.single;
+    var (file, stored) = r.files.single;
     expect((file.name, file.width, file.height), ('a b.png', 256, 80));
-    expect(data, png);
+    expect(repo.stored[stored.id], png);
 
     File(at('x')).writeAsBytesSync([0, 1, 2]);
     r = await run('send_file', {'path': at('x'), 'name': '../.отчёт\u202E.pdf'});
-    (file, data) = r.files.single;
+    (file, stored) = r.files.single;
     expect((file.name, file.size, file.isImage), ('отчёт_.pdf', 3, false));
 
     File(at('empty')).createSync();
@@ -119,10 +127,10 @@ void main() {
       expect((r.isError, r.files.length), (true, 0), reason: n);
     }
     File(at('big')).openSync(mode: FileMode.write)
-      ..truncateSync(50 * 1024 * 1024 + 1)
+      ..truncateSync(maxFileSize + 1)
       ..closeSync();
     r = await run('send_file', {'path': at('big')});
-    expect(r.text, contains('larger than 50 MB'));
+    expect(r.text, contains('larger than 2 GB'));
 
     r = await run('send_file', {
       'files': [
@@ -139,6 +147,31 @@ void main() {
     expect(tool.title({'files': ['a', 'b']}), 'Отправка файлов: 2');
     r = await run('send_file', {'files': 7});
     expect(r.isError, isTrue);
+  });
+
+  test('files larger than one piece arrive whole both ways', () async {
+    final random = Random(1);
+    final data = Uint8List.fromList(
+        List.generate(2 * filePiece + 12345, (_) => random.nextInt(256)));
+    final upload = SandboxUpload(sandbox, '${dir.path}/up', 'big.bin', 'x');
+    for (var at = 0; at < data.length; at += 4 << 20) {
+      await upload.add(Uint8List.sublistView(
+          data, at, min(at + (4 << 20), data.length)));
+    }
+    expect(await upload.finish(), 'big.bin');
+    final file = File('${dir.path}/up/big.bin');
+    expect(listEquals(file.readAsBytesSync(), data), isTrue);
+    expect(sandbox.commands, hasLength(3));
+
+    final r = await run('send_file', {'path': file.path});
+    final (sent, stored) = r.files.single;
+    expect(sent.size, data.length);
+    expect(listEquals(repo.stored[stored.id], data), isTrue);
+
+    final broken = SandboxUpload(sandbox, '${dir.path}/up', 'no.bin', 'y');
+    await broken.add(Uint8List(filePiece));
+    await broken.abort();
+    expect(Directory('${dir.path}/up').listSync(), hasLength(1));
   });
 
   group('shell', () {

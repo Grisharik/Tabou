@@ -6,12 +6,12 @@ import 'compaction.dart';
 import 'mcp/mcp_connection.dart' show McpException;
 import 'mcp/mcp_hub.dart';
 import 'mcp/mcp_tools.dart';
-import 'orchestrator_prompt.dart';
+import 'team_prompt.dart';
 import 'sandbox/sandbox.dart';
 
-/// What the orchestrator's tools act on.
-class OrchestratorDesk {
-  const OrchestratorDesk({
+/// What the tools for subagents act on.
+class TeamDesk {
+  const TeamDesk({
     required this.team,
     required this.react,
     required this.tools,
@@ -50,9 +50,9 @@ class OrchestratorDesk {
 
 const sayTool = 'say';
 
-/// Tools that only the orchestrator has. Without a [desk] they can only
+/// Tools of a chat with subagents. Without a [desk] they can only
 /// describe their calls, for the cards of finished chats.
-List<AgentTool> orchestratorTools(OrchestratorDesk? desk) {
+List<AgentTool> teamTools(TeamDesk? desk) {
   final groups = {for (final t in desk?.tools ?? const <AgentTool>[]) t.group};
   final models = desk?.models ?? const <String>[];
   return [
@@ -172,7 +172,7 @@ List<AgentTool> orchestratorTools(OrchestratorDesk? desk) {
                   t.group == ToolGroup.sandbox &&
                       ubuntu &&
                       // Only what was handed over, and files go to the
-                      // orchestrator.
+                      // user only from the chat itself.
                       !t.spec.name.startsWith('mcp_') &&
                       t.spec.name != 'send_file')
                 t,
@@ -296,7 +296,7 @@ bool isReaction(String s) =>
     !RegExp(r'[\p{L}\s<>&"]', unicode: true).hasMatch(s) &&
     s.runes.any((r) => r > 0x2000);
 
-String _name(OrchestratorDesk? desk, Map<String, Object?> args) =>
+String _name(TeamDesk? desk, Map<String, Object?> args) =>
     '«${desk?.team.agents.where((a) => a.id == args['id']).firstOrNull?.name ?? args['id'] ?? ''}»';
 
 int? _size(Map<String, Object?> args) => switch (args['compact_at']) {
@@ -340,7 +340,7 @@ class _Tool implements AgentTool {
   @override
   final ToolSpec spec;
   @override
-  ToolGroup? get group => null;
+  ToolGroup get group => ToolGroup.agents;
 
   /// The subagents' own actions are checked against the rules one by one.
   @override

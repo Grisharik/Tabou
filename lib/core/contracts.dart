@@ -68,7 +68,12 @@ abstract interface class ChatRepository {
   /// [fileData] is the content of [ChatMessage.files], given once, when the
   /// message is created.
   Future<void> saveMessage(ChatMessage m,
-      {List<Uint8List> fileData = const []});
+      {List<StoredFile> fileData = const []});
+
+  Future<StoredFile> storeFile(Stream<Uint8List> data);
+  Future<void> discardFile(StoredFile file);
+
+  Future<Stream<Uint8List>?> openFile(String messageId, int position);
 
   /// The content of one of [ChatMessage.files]; null when it is gone.
   Future<Uint8List?> fileData(String messageId, int position);

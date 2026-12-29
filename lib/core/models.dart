@@ -294,9 +294,6 @@ class Conversation {
   /// What the model may use in this chat.
   final Set<ToolGroup> tools;
 
-  /// A chat with the orchestrator, see [isBotId].
-  bool get isBot => isBotId(id);
-
   /// Beginning of the last message. Filled in by the repository on read.
   final String preview;
 
@@ -331,11 +328,6 @@ class Conversation {
         preview: preview ?? this.preview,
       );
 }
-
-/// A chat is a bot chat from the moment it is opened, before anything is saved,
-/// so the kind is a part of its id.
-const botIdPrefix = 'bot-';
-bool isBotId(String conversationId) => conversationId.startsWith(botIdPrefix);
 
 enum MessageRole {
   user,
@@ -381,6 +373,19 @@ class ChatFile {
   final int? width, height;
 
   bool get isImage => width != null && height != null;
+}
+
+@immutable
+class StoredFile {
+  const StoredFile(
+      {required this.id,
+      required this.key,
+      required this.size,
+      required this.head});
+  final String id;
+  final Uint8List key;
+  final int size;
+  final Uint8List head;
 }
 
 @immutable
@@ -442,7 +447,7 @@ class ChatMessage {
   /// such as signed thinking. Not stored: later turns do without it.
   final Object? replay;
 
-  /// A user message that the app wrote: news for the orchestrator.
+  /// A user message that the app wrote: news of the subagents.
   final bool isEvent;
 
   /// Set on a summary, which is also an event: the last message it covers. The

@@ -552,7 +552,7 @@ const zh = <String, String>{
       '回复被截断：已达到 token 上限。',
   'The work was stopped.': '工作已停止。',
   'Could not open the file picker.': '无法打开文件选择器。',
-  'The file “{0}” is larger than 50 MB.': '文件“{0}”超过 50 MB。',
+  'The file “{0}” is larger than 2 GB.': '文件“{0}”超过 2 GB。',
   'Could not read the file “{0}”.': '无法读取文件“{0}”。',
   'Could not save the file. Check the free space.': '无法保存文件。请检查可用空间。',
   'Saving files works only on Android.': '保存文件仅支持 Android。',
@@ -628,8 +628,6 @@ const zh = <String, String>{
   'Passed': '已通过',
   'Failed': '未通过',
   'Skipped': '已跳过',
-  '{0} and {1} more': '{0} 及另外 {1} 项',
-  'Orchestrator': '编排者',
   'New chat': '新对话',
   'Settings': '设置',
   '{0}, chat settings': '{0}，对话设置',
@@ -680,11 +678,7 @@ const zh = <String, String>{
   'Remove the photo': '移除照片',
   'Compressing the context…': '正在压缩上下文…',
   'Working…': '工作中…',
-  'What should be done?': '需要做什么？',
   'What shall we talk about?': '想聊点什么？',
-  'The orchestrator works on its own: it writes as it goes, sends files '
-  'and hands out tasks to subagents. You can write to it while it is busy.':
-      '编排者会自主工作：边做边汇报、发送文件，并把任务分配给子代理。它忙碌时你也可以给它发消息。',
   'The chat history is encrypted on this device.': '对话记录在此设备上加密保存。',
   'Close the menu': '关闭菜单',
   'Stopped': '已停止',
@@ -706,12 +700,15 @@ const zh = <String, String>{
   'Context compression: 0 or a number from {0}.': '上下文压缩：0 或不小于 {0} 的数字。',
   'Chat settings': '对话设置',
   'Name': '名称',
-  'For example: your name is Max, you are calm and a little ironic':
-      '例如：你叫 Max，性格沉稳，略带幽默',
+  'Subagents': '子代理',
+  'The model hands out parts of the work to helpers, writes as it goes and '
+  'brings the results together.':
+      '模型把部分工作交给助手，边做边汇报，并汇总结果。',
+  'Ubuntu and the browser work only on Android.':
+      'Ubuntu 和浏览器仅在 Android 上可用。',
+  ' The model can change the size itself.':
+      '模型可以自行更改大小。',
   'No system prompt': '无系统提示词',
-  'Name, character and manner of speech. The orchestrator already knows '
-  'how to work and lead subagents.':
-      '名字、性格和说话方式。编排者已经知道如何工作和管理子代理。',
   'Thinking before the reply': '回复前思考',
   'Auto': '自动',
   'Off': '关',
@@ -731,7 +728,6 @@ const zh = <String, String>{
   'summary for itself. All messages stay in the chat. 0 turns compression '
   'off.{0}':
       '模型会将对话开头替换为供自己使用的简短摘要。对话中的所有消息都会保留。设为 0 可关闭压缩。{0}',
-  ' The orchestrator can change the size itself.': '编排者可以自行更改大小。',
   'The file is no longer there.': '文件已不存在。',
   'Saved to Downloads: {0}': '已保存到“下载”：{0}',
   'Saved to Downloads, files: {0}': '已保存到“下载”，文件数：{0}',
@@ -756,6 +752,7 @@ const zh = <String, String>{
   '{0} B': '{0} B',
   'KB': 'KB',
   'MB': 'MB',
+  'GB': 'GB',
   'Close the chat list': '关闭对话列表',
   'In the queue': '排队中',
   'Waiting for permission': '等待许可',
@@ -768,7 +765,6 @@ const zh = <String, String>{
       '手机上的独立系统：命令、文件和 MCP。',
   'Opens websites and taps on them. You can take over at any time.':
       '打开网站并在上面操作。你可以随时接管。',
-  'Tools work only on Android.': '工具仅支持 Android。',
   'Environment settings': '环境设置',
   'No messages': '没有消息',
   'Pinned': '已置顶',
@@ -778,8 +774,6 @@ const zh = <String, String>{
   'Delete the chat?': '删除对话？',
   'The conversation will be deleted from this device.': '对话内容将从此设备上删除。',
   'Clear': '清除',
-  'New orchestrator': '新建编排者',
-  'Does the work itself and with subagents': '自己完成工作，也可借助子代理',
   'No chats yet': '还没有对话',
   'Check the search text.': '请检查搜索内容。',
   'The button at the top starts a new chat.': '点击顶部按钮可新建对话。',

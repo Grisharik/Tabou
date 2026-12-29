@@ -7,14 +7,15 @@ import '../../core/tools.dart';
 import '../../l10n/l10n.dart';
 import '../agent_tool.dart';
 import '../mcp/process_util.dart';
+import 'chat_files.dart';
 import 'image_info.dart';
 import 'sandbox.dart';
 
 /// Where the work of a chat starts, so that chats do not mix up their files.
 /// Nothing keeps the model inside.
 String chatFolder(String conversationId) {
-  final id = isBotId(conversationId)
-      ? conversationId.substring(botIdPrefix.length)
+  final id = conversationId.startsWith('bot-')
+      ? conversationId.substring(4)
       : conversationId;
   return '/root/chats/${id.length > 8 ? id.substring(0, 8) : id}';
 }
@@ -560,17 +561,11 @@ class _EditFile extends _SandboxTool {
 class _SendFile extends _SandboxTool {
   _SendFile(super.sandbox, super.folder);
 
-  static const _maxSize = 50 * 1024 * 1024;
-
-  /// Decoding more could take all the memory of the phone.
-  static const _maxPixels = 50 * 1000 * 1000;
-
   /// Null: the file only goes to the user, who could read it anyway.
   @override
   RuleKey? get rule => null;
 
   static const _maxFiles = 10;
-  static const _maxTotal = 100 * 1024 * 1024;
 
   @override
   ToolSpec get spec => ToolSpec(
@@ -579,9 +574,9 @@ class _SendFile extends _SandboxTool {
             'They appear in the chat: PNG, JPEG, GIF and WebP pictures are '
             'shown, any other file gets a download button. Send files that '
             'belong together in one call with "files": several pictures then '
-            'become one gallery. Up to $_maxFiles files of 50 MB each, 100 MB '
-            'together; pack a folder into an archive first. This is the only '
-            'way the user can get your files, so send every result they '
+            'become one gallery. Up to $_maxFiles files of 2 GB each; pack a '
+            'folder into an archive first. This is the only way '
+            ' the user can get your files, so send every result they '
             'asked for.',
         schema: _object({
           'path': _prop('string',
@@ -655,15 +650,13 @@ class _SendFile extends _SandboxTool {
     if (items.length > _maxFiles) {
       return ToolOutput.error('At most $_maxFiles files in one call.');
     }
-    final files = <(ChatFile, Uint8List)>[];
+    final files = <(ChatFile, StoredFile)>[];
     final report = <String>[];
-    var total = 0;
     for (final item in items) {
       try {
-        final (file, data) = await _read(item, context, _maxTotal - total);
-        total += data.length;
-        files.add((file, data));
-        report.add('Sent ${file.name} (${data.length} bytes) to the user'
+        final (file, stored) = await _read(item, context);
+        files.add((file, stored));
+        report.add('Sent ${file.name} (${file.size} bytes) to the user'
             '${file.isImage ? ', shown as a picture' : ''}.');
       } on _BadCall catch (e) {
         report.add(items.length == 1 ? e.message : 'Not sent: ${e.message}');
@@ -675,44 +668,62 @@ class _SendFile extends _SandboxTool {
         : ToolOutput(text, files: files);
   }
 
-  Future<(ChatFile, Uint8List)> _read(
-      Map<String, Object?> args, ToolContext context, int room) async {
+  Future<(ChatFile, StoredFile)> _read(
+      Map<String, Object?> args, ToolContext context) async {
     final path = _path(args);
     final given = args['name'] == null ? '' : _string(args, 'name', empty: true);
     final name = safeFileName(given.isEmpty ? path : given);
-    final max = room < _maxSize ? room : _maxSize;
     final r = await _collect(
         '${_requireFile(path)}'
-        '[ "\$(stat -Lc %s -- "\$p")" -le $max ] || exit 5\n'
-        'cat -- "\$p"',
+        'stat -Lc "%s %Y" -- "\$p"',
         cancelled: context.cancelled,
-        timeout: _fileTimeout,
-        maxBytes: _maxSize);
-    if (r.exitCode == 5 || r.truncated) {
-      throw _BadCall(max < _maxSize
-          ? '$path: the files are larger than 100 MB together. Send it in '
-              'another call.'
-          : '$path is larger than 50 MB. Compress or split it.');
-    }
+        timeout: _fileTimeout);
     if (r.exitCode != 0) throw _BadCall(_fileError(r, path));
-    final data = r.stdout;
-    if (data.isEmpty) throw _BadCall('$path is empty.');
-    var size = imageSize(data);
-    if (size != null && size.$1 * size.$2 > _maxPixels) size = null;
+    final stamp = utf8.decode(r.stdout).trim();
+    final size = int.parse(stamp.split(' ').first);
+    if (size == 0) throw _BadCall('$path is empty.');
+    if (size > maxFileSize) {
+      throw _BadCall('$path is larger than 2 GB. Compress or split it.');
+    }
+    final stored =
+        await context.storeFile!(_content(path, size, stamp, context));
+    final picture = pictureSize(stored);
     final caption = '${args['caption'] ?? ''}'
         .replaceAll(RegExp(r'\s+'), ' ')
         .trim();
     return (
       ChatFile(
           name: name,
-          size: data.length,
-          width: size?.$1,
-          height: size?.$2,
+          size: stored.size,
+          width: picture?.$1,
+          height: picture?.$2,
           caption: caption.length > 300
               ? '${String.fromCharCodes(caption.runes.take(300))}…'
               : caption),
-      data
+      stored
     );
+  }
+
+  Stream<Uint8List> _content(
+      String path, int size, String stamp, ToolContext context) async* {
+    for (var at = 0; at < size; at += filePiece) {
+      final length = size - at < filePiece ? size - at : filePiece;
+      final r = await _collect(
+          '${_requireFile(path)}'
+          '[ "\$(stat -Lc "%s %Y" -- "\$p")" = ${quote(stamp)} ] || exit 5\n'
+          'tail -c +${at + 1} -- "\$p" | head -c $length',
+          cancelled: context.cancelled,
+          timeout: _fileTimeout,
+          maxBytes: length);
+      if (r.exitCode != 0 && r.exitCode != 5) {
+        throw _BadCall(_fileError(r, path));
+      }
+      if (r.exitCode == 5 || r.stdout.length != length) {
+        throw _BadCall('$path changed while it was being sent. Send it again '
+            'when it is complete.');
+      }
+      yield r.stdout;
+    }
   }
 }
 

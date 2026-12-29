@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:cupertino_ui/cupertino_ui.dart';
@@ -14,6 +15,7 @@ import 'package:tabou/agent/sandbox/sandbox.dart';
 import 'package:tabou/state/app_state.dart';
 import 'package:tabou/state/file_picker.dart';
 import 'package:tabou/ui/chat/common.dart';
+import 'package:tabou/ui/chat/chat_screen.dart';
 import 'package:tabou/ui/chat/sent_files.dart';
 import 'package:tabou/ui/chat/message_images.dart';
 import 'package:tabou/ui/chat/pictures.dart';
@@ -529,8 +531,8 @@ void main() {
     final folder = Directory('${h.home.path}/chat-1');
     final data = Uint8List.fromList([1, 2, 3]);
     h.filePicker.files = [
-      DraftFile('.env', data),
-      DraftFile('отчёт за май.pdf', data),
+      draft('.env', data),
+      draft('отчёт за май.pdf', data),
     ];
     // Real processes do the work.
     Future<void> work() async {
@@ -587,6 +589,84 @@ void main() {
     await tester.tap(find.text('Файл'));
     await work();
     expect(find.text('Нужна среда Ubuntu'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a file can be dropped while it is being sent', (tester) async {
+    final h = Harness();
+    final source = StreamController<Uint8List>();
+    addTearDown(source.close);
+    h.filePicker.files = [
+      DraftFile('big.bin', () => source.stream, size: 200),
+    ];
+    Future<void> work() async {
+      for (var i = 0; i < 12; i++) {
+        await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 60)));
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    await h.pump(tester);
+    await tester.tap(find.byIcon(CupertinoIcons.plus));
+    await settle(tester);
+    await tester.tap(find.text('Файл'));
+    await work();
+    await tester.enterText(field, 'Смотри');
+    await tester.pump();
+    await tester.tap(send);
+    await work();
+    source.add(Uint8List(50));
+    await work();
+    expect(find.text('25%'), findsOneWidget);
+    await tester.tap(find.byIcon(CupertinoIcons.xmark_circle_fill));
+    source.add(Uint8List(50));
+    await work();
+    expect(find.byType(DraftFiles), findsNothing);
+    expect(h.service.requests, isEmpty);
+    expect(find.text('Смотри'), findsOneWidget);
+    expect(h.vault.repo.stored, isEmpty);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a message with a file is sent after its screen is gone',
+      (tester) async {
+    final h = Harness();
+    final source = StreamController<Uint8List>();
+    h.filePicker.files = [DraftFile('big.bin', () => source.stream)];
+    Future<void> work() async {
+      for (var i = 0; i < 12; i++) {
+        await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 60)));
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    await h.pump(tester);
+    await tester.tap(find.byIcon(CupertinoIcons.plus));
+    await settle(tester);
+    await tester.tap(find.text('Файл'));
+    await work();
+    await tester.enterText(field, 'Смотри');
+    await tester.pump();
+    await tester.tap(send);
+    await work();
+    source.add(Uint8List(50));
+    await work();
+    final context = tester.element(find.byType(ChatScreen));
+    final active =
+        ProviderScope.containerOf(context).read(activeRepliesProvider);
+    expect(active.running, [chatId]);
+    unawaited(Navigator.of(context).pushReplacement(
+        PageRouteBuilder<void>(pageBuilder: (_, _, _) => const SizedBox())));
+    await settle(tester);
+    expect(find.byType(ChatScreen), findsNothing);
+    unawaited(source.close());
+    await work();
+    await settle(tester);
+    expect(h.service.requests, hasLength(1));
+    expect((await stored(h)).first.files.single.size, 50);
+    expect(active.running, isEmpty);
     expect(tester.takeException(), isNull);
   });
 

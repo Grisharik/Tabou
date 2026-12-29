@@ -112,14 +112,38 @@ class FakeRepository implements ChatRepository {
   }
   @override
   Future<void> saveMessage(ChatMessage m,
-      {List<Uint8List> fileData = const []}) async {
+      {List<StoredFile> fileData = const []}) async {
     _messages[m.id] = m;
     for (final (i, data) in fileData.indexed) {
-      _files[(m.id, i)] = data;
+      _files[(m.id, i)] = stored[data.id]!;
     }
   }
 
   final _files = <(String, int), Uint8List>{};
+  final stored = <String, Uint8List>{};
+  @override
+  Future<StoredFile> storeFile(Stream<Uint8List> data) async {
+    final bytes = BytesBuilder();
+    await data.forEach(bytes.add);
+    return store(bytes.takeBytes());
+  }
+
+  StoredFile store(List<int> data) {
+    final bytes = Uint8List.fromList(data);
+    final id = 'stored-${stored.length}';
+    stored[id] = bytes;
+    return StoredFile(
+        id: id, key: Uint8List(32), size: bytes.length, head: bytes);
+  }
+
+  @override
+  Future<void> discardFile(StoredFile file) async => stored.remove(file.id);
+  @override
+  Future<Stream<Uint8List>?> openFile(String messageId, int position) async =>
+      switch (_files[(messageId, position)]) {
+        final data? => Stream.value(data),
+        null => null,
+      };
   @override
   Future<Uint8List?> fileData(String messageId, int position) async =>
       _files[(messageId, position)];
@@ -182,9 +206,11 @@ class FakeChatService implements ChatService {
     ModelInfo(id: 'model-b'),
   ];
   final requests = <ChatRequest>[];
+  final providers = <ProviderConfig>[];
   @override
   Stream<ChatEvent> send(ProviderConfig p, ChatRequest r) async* {
     requests.add(r);
+    providers.add(p);
     if (respond case final f?) {
       yield* f(r);
       return;

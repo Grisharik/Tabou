@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/contracts.dart';
 import '../l10n/l10n.dart';
+import '../storage/storage_exceptions.dart';
 import 'app_state.dart';
 
 final fileSaverProvider = Provider<FileSaver>((_) => FileSaver());
@@ -22,13 +23,21 @@ class FileSaver {
   bool _open = false;
 
   /// False when the user cancels. Throws [ProviderException].
-  Future<bool> save(String name, Uint8List data) async {
+  Future<bool> save(String name, Stream<Uint8List> data) async {
     if (_open) return false;
     _open = true;
+    int? id;
+    var done = false;
     try {
-      return await _channel
-              .invokeMethod<bool>('save', {'name': name, 'data': data}) ??
-          false;
+      id = await _channel.invokeMethod<int>('open', {'name': name});
+      if (id == null) return false;
+      await for (final part in data) {
+        await _channel.invokeMethod<void>('write', {'id': id, 'data': part});
+      }
+      await _channel.invokeMethod<void>('finish', {'id': id});
+      return done = true;
+    } on StorageException catch (e) {
+      throw ProviderException(e.message);
     } on PlatformException {
       throw ProviderException(
           tr('Could not save the file. Check the free space.'));
@@ -36,6 +45,9 @@ class FileSaver {
       throw ProviderException(
           tr('Saving files works only on Android.'));
     } finally {
+      if (id != null && !done) {
+        _channel.invokeMethod<void>('cancel', {'id': id}).ignore();
+      }
       _open = false;
     }
   }

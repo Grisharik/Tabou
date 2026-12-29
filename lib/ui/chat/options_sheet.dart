@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../agent/compaction.dart';
 import '../../core/models.dart';
+import '../../core/tools.dart';
 import '../../l10n/l10n.dart';
 import '../../state/app_state.dart';
 import '../common/theme.dart';
@@ -123,13 +124,14 @@ class _OptionsSheetState extends ConsumerState<OptionsSheet> {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    final bot = isBotId(widget.conversationId);
+    final agents = ref.watch(chatProvider(widget.conversationId).select((s) =>
+        s.value?.conversation.tools.contains(ToolGroup.agents) ?? false));
     final prompts = ref.watch(systemPromptsProvider).value ?? const [];
     return SheetList(
       children: [
         SheetTitle(switch (widget.section) {
           ChatOptions.all => tr('Chat settings'),
-          ChatOptions.systemPrompt => bot ? tr('Persona') : tr('System prompt'),
+          ChatOptions.systemPrompt => tr('System prompt'),
           ChatOptions.parameters => tr('Parameters'),
         }),
         if (widget.section == ChatOptions.all) ...[
@@ -137,7 +139,7 @@ class _OptionsSheetState extends ConsumerState<OptionsSheet> {
           SheetField(_title, placeholder: tr('New chat')),
         ],
         if (_shows(ChatOptions.systemPrompt)) ...[
-          SheetLabel(bot ? tr('Persona') : tr('System prompt')),
+          SheetLabel(tr('System prompt')),
           if (prompts.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(bottom: 8),
@@ -167,21 +169,9 @@ class _OptionsSheetState extends ConsumerState<OptionsSheet> {
               ),
             ),
           SheetField(_prompt,
-              placeholder: bot
-                  ? tr('For example: your name is Max, you are calm and a '
-                      'little ironic')
-                  : tr('No system prompt'),
+              placeholder: tr('No system prompt'),
               minLines: 3,
               maxLines: 8),
-          if (bot)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(4, 6, 4, 0),
-              child: Text(
-                  tr('Name, character and manner of speech. The '
-                      'orchestrator already knows how to work and lead '
-                      'subagents.'),
-                  style: TextStyle(fontSize: 13, color: c.secondaryText)),
-            ),
         ],
         if (_shows(ChatOptions.parameters)) ...[
           ContextSection(widget.conversationId),
@@ -245,7 +235,7 @@ class _OptionsSheetState extends ConsumerState<OptionsSheet> {
                 tr('The model will replace the start of the conversation '
                     'with a short summary for itself. All messages stay in '
                     'the chat. 0 turns compression off.{0}',
-                    [bot ? tr(' The orchestrator can change the size itself.') : '']),
+                    [agents ? tr(' The model can change the size itself.') : '']),
                 style: TextStyle(fontSize: 13, color: c.secondaryText)),
           ),
         ],

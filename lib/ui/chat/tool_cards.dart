@@ -80,7 +80,7 @@ class _ToolCardState extends ConsumerState<_ToolCard> {
     final call = calls[widget.index];
     final results = <String, ChatMessage>{};
     var end = at + 1;
-    // The user can write to the orchestrator between a call and its result.
+    // The user can write between a call and its result.
     for (; end < messages.length && messages[end].role != MessageRole.assistant; end++) {
       final r = messages[end];
       if (r.toolResult case final info?) results[info.callId] = r;

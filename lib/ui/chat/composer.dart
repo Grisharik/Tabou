@@ -1,4 +1,5 @@
 import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
@@ -37,6 +38,7 @@ class Composer extends ConsumerWidget {
     this.files = const [],
     this.onAddFiles,
     this.onRemoveFile,
+    this.fileProgress,
     this.sending = false,
     super.key,
   });
@@ -65,6 +67,8 @@ class Composer extends ConsumerWidget {
   final VoidCallback? onAddFiles;
   final ValueChanged<DraftFile>? onRemoveFile;
 
+  final ValueListenable<(DraftFile, int)?>? fileProgress;
+
   /// The files are on their way into the environment.
   final bool sending;
 
@@ -78,7 +82,7 @@ class Composer extends ConsumerWidget {
     void submit() {
       if (edit != null) {
         onSaveEdit(false);
-      } else if (!streaming || isBotId(conversationId)) {
+      } else {
         onSend();
       }
     }
@@ -122,8 +126,8 @@ class Composer extends ConsumerWidget {
                                           onRemoveImage?.call(i)),
                                 if (files.isNotEmpty)
                                   DraftFiles(files,
-                                      onRemove:
-                                          sending ? null : onRemoveFile),
+                                      progress: fileProgress,
+                                      onRemove: (f) => onRemoveFile?.call(f)),
                               ],
                               _InputRow(
                                 controller: controller,
@@ -140,7 +144,6 @@ class Composer extends ConsumerWidget {
                                         hasAttachments: images.isNotEmpty ||
                                             files.isNotEmpty,
                                         streaming: streaming,
-                                        talkative: isBotId(conversationId),
                                         onSend: onSend,
                                         onStop: () => ref
                                             .read(chatProvider(conversationId)
@@ -259,15 +262,12 @@ class _SendButton extends StatelessWidget {
     required this.controller,
     required this.hasAttachments,
     required this.streaming,
-    required this.talkative,
     required this.onSend,
     required this.onStop,
   });
   final TextEditingController controller;
   final bool hasAttachments, streaming;
 
-  /// Messages can be sent while the model works.
-  final bool talkative;
   final VoidCallback onSend, onStop;
 
   @override
@@ -277,7 +277,7 @@ class _SendButton extends StatelessWidget {
       valueListenable: controller,
       builder: (context, value, _) {
         final written = hasAttachments || value.text.trim().isNotEmpty;
-        final streaming = this.streaming && !(talkative && written);
+        final streaming = this.streaming && !written;
         final enabled = streaming || written;
         final label = streaming ? tr('Stop') : tr('Send');
         return Tooltip(
@@ -412,7 +412,7 @@ class _PlusButton extends StatelessWidget {
       items: [
         if (onAddImages case final add?) item(tr('Photo'), CupertinoIcons.photo, add),
         if (onAddFiles case final add?) item(tr('File'), CupertinoIcons.doc, add),
-        item(isBotId(conversationId) ? tr('Persona') : tr('System prompt'),
+        item(tr('System prompt'),
             CupertinoIcons.text_quote,
             () => options(ChatOptions.systemPrompt)),
         item(tr('Parameters'), CupertinoIcons.slider_horizontal_3,

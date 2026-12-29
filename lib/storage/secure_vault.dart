@@ -189,6 +189,8 @@ class SecureVault implements Vault {
           final part = File('${file.path}$suffix');
           if (part.existsSync()) await part.delete();
         }
+        final files = SqliteChatRepository.filesFolder(file);
+        if (files.existsSync()) await files.delete(recursive: true);
         _status = VaultStatus.open;
         await _initialize();
       });

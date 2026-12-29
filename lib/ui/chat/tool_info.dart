@@ -3,17 +3,17 @@ import 'dart:convert';
 import 'package:cupertino_ui/cupertino_ui.dart';
 
 import '../../agent/agent_tool.dart';
-import '../../agent/orchestrator_tools.dart';
+import '../../agent/team_tools.dart';
 import '../../core/tools.dart';
 
-final _orchestrator = orchestratorTools(null);
+final _teamTools = teamTools(null);
 
 /// A tool call in words for the user.
 typedef CallInfo = ({String title, String detail, IconData icon});
 
 /// Falls back to the raw name and arguments for a call the app cannot read.
 CallInfo describeCall(ToolCall call, List<AgentTool> tools) {
-  tools = [...tools, ..._orchestrator];
+  tools = [...tools, ..._teamTools];
   final tool = tools.where((t) => t.spec.name == call.name).firstOrNull;
   final icon = _icon(tool);
   if (tool != null) {
@@ -37,9 +37,9 @@ IconData _icon(AgentTool? tool) => switch (tool?.rule) {
       RuleKey.mcpCall => CupertinoIcons.cube_box,
       RuleKey.mcpSetup => CupertinoIcons.cube_box,
       null => switch (tool?.group) {
+          ToolGroup.agents => CupertinoIcons.person_2,
           ToolGroup.browser => CupertinoIcons.globe,
           ToolGroup.sandbox => CupertinoIcons.doc_text_search,
-          null when tool != null => CupertinoIcons.person_2,
           null => CupertinoIcons.wrench,
         },
     };

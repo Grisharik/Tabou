@@ -21,18 +21,14 @@ bool get isDesktop => switch (defaultTargetPlatform) {
 /// The visible body of a message, without captions. Also used by the
 /// long-press menu to show the lifted copy.
 class MessageBody extends StatelessWidget {
-  const MessageBody(this.message, {this.bubble = false, super.key});
+  const MessageBody(this.message, {super.key});
   final ChatMessage message;
-
-  /// Puts text of the model into a bubble too, as between people.
-  final bool bubble;
 
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
     if (message.role == MessageRole.assistant) {
-      final text = MarkdownView(message.content);
-      return this.bubble ? BotBubble(child: text) : text;
+      return MarkdownView(message.content);
     }
     final bubble = CustomPaint(
       painter: BubblePainter(c.userBubble),
@@ -71,7 +67,6 @@ class MessageView extends StatelessWidget {
     this.onResume,
     this.verifying = false,
     this.tools,
-    this.bubble = false,
     super.key,
   });
 
@@ -89,7 +84,6 @@ class MessageView extends StatelessWidget {
 
   /// The cards of the message's tool calls.
   final Widget? tools;
-  final bool bubble;
 
   @override
   Widget build(BuildContext context) {
@@ -106,7 +100,7 @@ class MessageView extends StatelessWidget {
     final body = _Pressable(
       onMenu: onMenu,
       selectable: !user && isDesktop,
-      child: MessageBody(m, bubble: bubble),
+      child: MessageBody(m),
     );
 
     // Steps of one piece of work read as one list.
@@ -131,9 +125,7 @@ class MessageView extends StatelessWidget {
               ),
             )
           else if (m.content.isNotEmpty)
-            bubble
-                ? body
-                : SizedBox(width: double.infinity, child: body),
+            SizedBox(width: double.infinity, child: body),
           if (m.reaction case final reaction?)
             _Reaction(reaction, user: user),
           if (tools case final cards?) ...[
@@ -178,22 +170,6 @@ class MessageView extends StatelessWidget {
       ],
     );
   }
-}
-
-/// The bubble of the orchestrator.
-class BotBubble extends StatelessWidget {
-  const BotBubble({required this.child, super.key});
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) => Container(
-        margin: const EdgeInsets.only(right: 36),
-        padding: const EdgeInsets.fromLTRB(14, 8, 14, 9),
-        decoration: BoxDecoration(
-            color: context.colors.neutralBubble,
-            borderRadius: BorderRadius.circular(20)),
-        child: child,
-      );
 }
 
 /// An emoji that hangs on the lower edge of a message.

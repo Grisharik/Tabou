@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -57,6 +58,9 @@ Future<ChatImage> photo(int width, int height,
       bytes: data!.buffer.asUint8List(), width: width, height: height);
 }
 
+DraftFile draft(String name, Uint8List data) =>
+    DraftFile(name, () => Stream.value(data), size: data.length);
+
 class FakeFilePicker extends FilePicker {
   List<DraftFile> files = const [];
   @override
@@ -68,8 +72,8 @@ class FakeFilePicker extends FilePicker {
 class FakeSaver extends FileSaver {
   final saved = <String, List<int>>{};
   @override
-  Future<bool> save(String name, List<int> data) async {
-    saved[name] = data;
+  Future<bool> save(String name, Stream<Uint8List> data) async {
+    saved[name] = [await for (final part in data) ...part];
     return true;
   }
 }

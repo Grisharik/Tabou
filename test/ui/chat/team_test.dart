@@ -18,7 +18,7 @@ import 'harness.dart' hide call, chatId;
 import 'shots_test.dart' show loadFonts, load, shot;
 
 const shots = bool.fromEnvironment('SHOTS');
-const _bot = 'bot-1';
+const _chat = 'c';
 
 ToolCall _call(String id, String name, String args) =>
     ToolCall(id: id, name: name, arguments: args);
@@ -30,7 +30,7 @@ ChatMessage _m(String id, MessageRole role, String content,
         bool event = false}) =>
     ChatMessage(
         id: id,
-        conversationId: _bot,
+        conversationId: _chat,
         role: role,
         content: content,
         createdAt: DateTime(2026),
@@ -50,11 +50,11 @@ Future<Harness> _pump(WidgetTester tester, Brightness brightness) async {
   await h.vault.repo.saveProvider(provider);
   final now = DateTime(2026);
   await h.vault.repo.saveConversation(Conversation(
-      id: _bot,
+      id: _chat,
       title: 'Сайт для кофейни',
       createdAt: now,
       updatedAt: now,
-      tools: const {ToolGroup.sandbox}));
+      tools: const {ToolGroup.sandbox, ToolGroup.agents}));
   for (final m in [
     _m('1', MessageRole.user, 'Сделай сайт для кофейни и выложи его',
         reaction: '👀'),
@@ -85,7 +85,7 @@ Future<Harness> _pump(WidgetTester tester, Brightness brightness) async {
     child: wrapGlass(MaterialApp(
       debugShowCheckedModeBanner: false,
       theme: buildTheme(brightness),
-      home: const ChatScreen(conversationId: _bot),
+      home: const ChatScreen(conversationId: _chat),
     )),
   ));
   await settle(tester);
@@ -101,12 +101,13 @@ void main() {
   }
 
   for (final b in Brightness.values) {
-    testWidgets('an orchestrator chat reads like a messenger, ${b.name}',
+    testWidgets('a chat with subagents shows who does what, ${b.name}',
         (tester) async {
       final h = await _pump(tester, b);
       expect(find.textContaining('Беру. Сначала'), findsOneWidget);
-      expect(find.text('Команда mkdir -p /root/projects/coffee и ещё 1'),
+      expect(find.text('Команда mkdir -p /root/projects/coffee'),
           findsOneWidget);
+      expect(find.text('Новый подагент: Дизайнер'), findsOneWidget);
       expect(find.text('«Дизайнер»: готово'), findsOneWidget);
       expect(find.textContaining('Макет в'), findsNothing);
       await tester.tap(find.text('«Дизайнер»: готово'));
@@ -135,7 +136,7 @@ void main() {
       await settle(tester);
       expect(find.text('Переводчик'), findsOneWidget);
       expect(find.byKey(const ValueKey('stop')), findsOneWidget);
-      if (shots) await shot(tester, 'bot_${b.name}');
+      if (shots) await shot(tester, 'team_${b.name}');
       await tester.enterText(field, 'И цены в евро');
       await tester.pump();
       await tester.tap(find.byKey(const ValueKey('send')));
@@ -146,7 +147,7 @@ void main() {
       await tester.tap(find.text('Переводчик'));
       await settle(tester);
       expect(find.text('Переведи меню'), findsOneWidget);
-      if (shots) await shot(tester, 'bot_agent_${b.name}');
+      if (shots) await shot(tester, 'team_agent_${b.name}');
       await tester.tap(find.text('Остановить'));
       await settle(tester);
       await tester.tap(find.bySemanticsLabel('Назад'));
@@ -160,10 +161,10 @@ void main() {
       await settle(tester);
       await tester.longPress(find.textContaining('Добавляю').last);
       await settle(tester);
-      if (shots) await shot(tester, 'bot_menu_${b.name}');
+      if (shots) await shot(tester, 'team_menu_${b.name}');
       await tester.tap(find.bySemanticsLabel('Реакция 🔥'));
       await settle(tester);
-      expect((await h.vault.repo.messages(_bot)).map((m) => m.reaction),
+      expect((await h.vault.repo.messages(_chat)).map((m) => m.reaction),
           contains('🔥'));
       expect(tester.takeException(), isNull);
     });

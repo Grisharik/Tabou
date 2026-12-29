@@ -9,12 +9,11 @@ import '../agent/agent_providers.dart';
 import '../agent/agent_team.dart';
 import '../agent/agent_tool.dart';
 import '../agent/browser/browser.dart';
-import '../agent/orchestrator_prompt.dart';
-import '../agent/orchestrator_tools.dart';
+import '../agent/team_prompt.dart';
+import '../agent/team_tools.dart';
 import '../agent/compaction.dart';
 import '../agent/prompt.dart';
 import '../agent/sandbox/chat_files.dart';
-import '../agent/sandbox/image_info.dart';
 import '../agent/sandbox/sandbox.dart';
 import '../agent/sandbox/sandbox_tools.dart';
 import '../core/contracts.dart';
@@ -22,13 +21,13 @@ import '../core/models.dart';
 import '../core/tools.dart';
 import '../l10n/l10n.dart';
 import '../providers/providers.dart';
+import '../storage/storage_exceptions.dart';
 import 'agent_state.dart';
 import 'background_work.dart';
 import 'file_picker.dart';
 
 const _uuid = Uuid();
 String newId() => _uuid.v4();
-String newBotId() => '$botIdPrefix${_uuid.v4()}';
 
 /// Overridden in main() and in tests.
 final vaultProvider = Provider<Vault>((_) => throw UnimplementedError());
@@ -41,18 +40,38 @@ final activeRepliesProvider = Provider((_) => ActiveReplies());
 
 class ActiveReplies {
   final _stops = <String, Future<void> Function()>{};
+  final _uploads = <Object, (String, void Function())>{};
   void register(String conversationId, Future<void> Function() stop) =>
       _stops[conversationId] = stop;
   void unregister(String conversationId) {
-    if (_stops.remove(conversationId) != null && _stops.isEmpty) onIdle?.call();
+    if (_stops.remove(conversationId) != null) _checkIdle();
+  }
+
+  void Function() registerUpload(
+      String conversationId, void Function() stop) {
+    final key = Object();
+    _uploads[key] = (conversationId, stop);
+    return () {
+      if (_uploads.remove(key) != null) _checkIdle();
+    };
+  }
+
+  void _checkIdle() {
+    if (_stops.isEmpty && _uploads.isEmpty) onIdle?.call();
   }
 
   /// Called when the last reply has ended.
   void Function()? onIdle;
-  Iterable<String> get running => _stops.keys;
+  Iterable<String> get running => {
+        ..._stops.keys,
+        for (final (id, _) in _uploads.values) id,
+      };
   Future<void> stop(String conversationId) async =>
       _stops[conversationId]?.call();
   Future<void> stopAll() async {
+    for (final (_, stop) in _uploads.values.toList()) {
+      stop();
+    }
     for (final s in _stops.values.toList()) {
       await s();
     }
@@ -478,13 +497,13 @@ class ChatController extends AsyncNotifier<ChatState> {
   /// Ends the current request to the model.
   Completer<MessageStatus>? _reply;
 
-  /// The message being written; others may follow it in a bot chat.
+  /// The message being written; others may follow it.
   String? _replyId;
   ProviderException? _replyError;
   final _approvals = <_PendingApproval>[];
   late AgentTeam _team;
 
-  /// The subagents of a bot chat.
+  /// The subagents of this chat.
   AgentTeam get team => _team;
   void Function()? _releaseKeepAlive;
   DateTime _lastFlush = DateTime(0);
@@ -528,12 +547,9 @@ class ChatController extends AsyncNotifier<ChatState> {
         createdAt: now,
         updatedAt: now,
         model: settings?.lastModel,
-        tools: isBotId(conversationId)
-            ? ToolGroup.values.toSet()
-            : agent?.lastTools ?? const {},
-        systemPrompt: isBotId(conversationId)
-            ? agent?.persona ?? ''
-            : prompts.where((p) => p.isDefault).firstOrNull?.content ?? '',
+        tools: agent?.lastTools ?? const {},
+        systemPrompt:
+            prompts.where((p) => p.isDefault).firstOrNull?.content ?? '',
       ),
     );
   }
@@ -651,14 +667,8 @@ class ChatController extends AsyncNotifier<ChatState> {
         .set(settings.copyWith(lastModel: model));
   }
 
-  Future<void> setSystemPrompt(String text) async {
-    await _updateConversation((c) => c.copyWith(systemPrompt: text));
-    if (!isBotId(conversationId)) return;
-    // The next orchestrator is the same person.
-    await ref
-        .read(agentSettingsProvider.notifier)
-        .change((s) => s.copyWith(persona: text));
-  }
+  Future<void> setSystemPrompt(String text) =>
+      _updateConversation((c) => c.copyWith(systemPrompt: text));
 
   /// The user's reaction to a message; null takes it back.
   Future<void> setReaction(String id, String? emoji) async {
@@ -683,7 +693,6 @@ class ChatController extends AsyncNotifier<ChatState> {
 
   Future<void> setTools(Set<ToolGroup> tools) async {
     await _updateConversation((c) => c.copyWith(tools: tools));
-    if (isBotId(conversationId)) return;
     await ref
         .read(agentSettingsProvider.notifier)
         .change((s) => s.copyWith(lastTools: tools));
@@ -732,8 +741,6 @@ class ChatController extends AsyncNotifier<ChatState> {
     if (s == null || (text.isEmpty && images.isEmpty && files.isEmpty)) {
       return;
     }
-    // Only the orchestrator can be spoken to while it works.
-    if (s.isStreaming && !s.conversation.isBot) return;
     final choice = _requireModel();
     final msg = ChatMessage(
       id: newId(),
@@ -758,19 +765,31 @@ class ChatController extends AsyncNotifier<ChatState> {
       await _repo?.saveMessage(m);
     }
     await _repo
-        ?.saveMessage(msg, fileData: [for (final f in files) f.data]);
+        ?.saveMessage(msg, fileData: [for (final f in files) f.stored!]);
     _setMessages([..._s?.messages ?? const [], msg]);
-    if (_run != null) return _team.wake();
+    if (_run case final run?) return _steer(run);
     await _generate(choice);
   }
 
+  void _steer(_Run run) {
+    run.steer();
+    _team.wake();
+    final reply = _reply;
+    if (reply == null || reply.isCompleted) return;
+    if (_s?.message(_replyId ?? '')?.toolCalls.isNotEmpty ?? true) return;
+    run.cut = true;
+    final sub = _sub;
+    _sub = null;
+    unawaited(sub?.cancel());
+    _endReply(MessageStatus.stopped);
+  }
+
   static ChatFile _describe(DraftFile f) {
-    var size = imageSize(f.data);
-    // Decoding more could take all the memory of the phone.
-    if (size != null && size.$1 * size.$2 > 50 * 1000 * 1000) size = null;
+    final stored = f.stored!;
+    final size = pictureSize(stored);
     return ChatFile(
         name: f.name,
-        size: f.data.length,
+        size: stored.size,
         width: size?.$1,
         height: size?.$2);
   }
@@ -786,21 +805,94 @@ class ChatController extends AsyncNotifier<ChatState> {
     await checkSandbox(ref.read(sandboxProvider));
   }
 
-  /// Puts [file] into the folder of this chat, where the model works. The
-  /// result has the name it got there. Turns the environment on for the chat.
-  Future<DraftFile> placeFile(DraftFile file) async {
-    if (file.isPlaced) return file;
+  /// Puts [files] into the folder of this chat, where the model works, and
+  /// keeps an encrypted copy. [onPlaced] gets each with the name it got there.
+  /// Turns the environment on for the chat. Leaves out what [isDropped] names.
+  /// The storage stays open until [afterwards] has ended.
+  Future<void> placeFiles(List<DraftFile> files,
+      {required void Function(int index, DraftFile placed) onPlaced,
+      void Function(DraftFile file, int bytes)? onProgress,
+      bool Function(DraftFile file)? isDropped,
+      Future<void> Function()? afterwards}) async {
+    final active = ref.read(activeRepliesProvider);
+    final background = ref.read(backgroundWorkProvider);
+    final keepAlive = ref.keepAlive();
+    final work = newId();
+    final stop = Completer<void>();
+    final release = active.registerUpload(conversationId, () {
+      if (!stop.isCompleted) stop.complete();
+    });
+    background.begin(work);
     try {
-      final name = await putFile(ref.read(sandboxProvider),
-          chatFolder(conversationId), file.name, file.data);
+      for (final (i, file) in files.indexed) {
+        if (file.stored != null || (isDropped?.call(file) ?? false)) continue;
+        final placed = await _placeFile(file, stop,
+            onProgress: (bytes) => onProgress?.call(file, bytes),
+            isDropped: () => isDropped?.call(file) ?? false);
+        if (placed != null) onPlaced(i, placed);
+      }
       final tools = _s?.conversation.tools ?? const {};
       if (!tools.contains(ToolGroup.sandbox)) {
         await _updateConversation(
             (c) => c.copyWith(tools: {...tools, ToolGroup.sandbox}));
       }
-      return DraftFile(name, file.data, isPlaced: true);
+      await afterwards?.call();
     } on SandboxException catch (e) {
       throw ProviderException(e.message);
+    } on StorageException catch (e) {
+      throw ProviderException(e.message);
+    } finally {
+      release();
+      background.end(work);
+      keepAlive.close();
+    }
+  }
+
+  Future<DraftFile?> _placeFile(DraftFile file, Completer<void> stop,
+      {required void Function(int bytes) onProgress,
+      required bool Function() isDropped}) async {
+    final repo = _repo;
+    if (repo == null) throw ProviderException(tr('The storage is locked.'));
+    final upload = SandboxUpload(ref.read(sandboxProvider),
+        chatFolder(conversationId), file.name, newId(),
+        cancelled: stop.future);
+    void check() {
+      if (stop.isCompleted) {
+        throw ProviderException(tr('The work was stopped.'));
+      }
+      if (isDropped()) throw const _Dropped();
+    }
+
+    Stream<Uint8List> pass() async* {
+      var sent = 0;
+      await for (final part in file.open()) {
+        check();
+        sent += part.length;
+        if (sent > maxFileSize) throw fileTooLarge(file.name);
+        await upload.add(part);
+        onProgress(sent);
+        yield part;
+      }
+    }
+
+    StoredFile? stored;
+    var done = false;
+    try {
+      stored = await repo.storeFile(pass());
+      check();
+      final name = await upload.finish();
+      done = true;
+      return DraftFile(name, file.open, size: stored.size, stored: stored);
+    } on _Dropped {
+      return null;
+    } on SandboxException {
+      check();
+      rethrow;
+    } finally {
+      if (!done) {
+        await upload.abort();
+        if (stored != null) await repo.discardFile(stored);
+      }
     }
   }
 
@@ -1034,7 +1126,6 @@ class ChatController extends AsyncNotifier<ChatState> {
       await _occupy(run, () => _compactNow(run, keep));
     } finally {
       if (_s != null &&
-          s.conversation.isBot &&
           !run.cancelled &&
           _wasSpokenTo(run)) {
         await _generate(choice);
@@ -1124,7 +1215,7 @@ class ChatController extends AsyncNotifier<ChatState> {
                 m.replay == null ? m : m.copyWith(replay: () => null),
             ]));
         ref.read(activeRepliesProvider).unregister(conversationId);
-        if (run.tools.any((t) => t.group == ToolGroup.browser)) {
+        if (run.usedBrowser) {
           ref.read(browserProvider(conversationId)).runEnded();
         }
       }
@@ -1136,13 +1227,25 @@ class ChatController extends AsyncNotifier<ChatState> {
   }
 
   Future<void> _work(_Run run) async {
-    final bot = run.conversation.isBot;
-    final maxSteps = bot ? _maxBotSteps : _maxSteps;
     var failures = 0;
     for (var step = 1; !run.cancelled; step++) {
-      if (bot) await _deliverNews(run);
-      final reply = await _ask(run);
+      await _deliverNews(run);
+      if (_wasSpokenTo(run)) await _renew(run);
+      if (!ref.mounted || run.cancelled) return;
+      run.listen(_s?.messages ?? const []);
+      final agents = run.hasAgents;
+      final maxSteps = agents ? _maxTeamSteps : _maxSteps;
+      final whole = await _compacted(run);
+      if (whole == null) return;
+      if (_wasSpokenTo(run)) continue;
+      final reply = await _ask(run, whole);
       if (reply == null) return;
+      if (run.cut && !run.cancelled) {
+        run.cut = false;
+        failures = 0;
+        if (reply.content.isEmpty) await _forget(reply);
+        continue;
+      }
       if (reply.status != MessageStatus.complete) {
         final error = _replyError;
         if (reply.status == MessageStatus.error &&
@@ -1154,7 +1257,7 @@ class ChatController extends AsyncNotifier<ChatState> {
           continue;
         }
         // Long work must survive a tunnel or a lift.
-        if (!bot ||
+        if (!agents ||
             reply.status != MessageStatus.error ||
             error == null ||
             !canRetry(error) ||
@@ -1162,7 +1265,7 @@ class ChatController extends AsyncNotifier<ChatState> {
           return;
         }
         final pause = Future<void>.delayed(retryDelays[failures++]);
-        await Future.any([pause, run.cancelSignal]);
+        await Future.any([pause, run.cancelSignal, run.steered]);
         if (run.cancelled) return;
         if (reply.content.isEmpty) {
           await _forget(reply);
@@ -1180,9 +1283,8 @@ class ChatController extends AsyncNotifier<ChatState> {
             error: () => tr('Paused after {0} steps. Write “continue” if '
                 'the work is still needed.', [maxSteps])));
       }
-      if (!bot) return;
       // It may have nothing to add to what it said or did.
-      if (reply.isEmpty) await _forget(reply);
+      if (agents && reply.isEmpty) await _forget(reply);
       // The user's next words and reports of subagents go on with the work.
       while (!run.cancelled && !_team.hasNews && !_wasSpokenTo(run)) {
         if (_team.working.isEmpty) return;
@@ -1190,6 +1292,25 @@ class ChatController extends AsyncNotifier<ChatState> {
         if (!_team.hasNews) _team.takeNews();
       }
     }
+  }
+
+  Future<void> _renew(_Run run) async {
+    final conversation = _s?.conversation;
+    final choice = currentModel();
+    if (conversation == null || choice == null) return;
+    final moved = choice.ref != run.choice.ref;
+    run
+      ..conversation = conversation
+      ..choice = choice
+      ..systemPrompt = conversation.systemPrompt
+      ..tools = const []
+      ..resumed = null;
+    await _prepareTools(run);
+    if (!moved || !ref.mounted) return;
+    _setMessages([
+      for (final m in _s?.messages ?? const <ChatMessage>[])
+        m.replay == null ? m : m.copyWith(replay: () => null),
+    ]);
   }
 
   /// Whether the user wrote after the last request was made.
@@ -1273,7 +1394,7 @@ class ChatController extends AsyncNotifier<ChatState> {
       'block. Write only the rest: no introduction, no repetition, no comment '
       'about the interruption.';
   static const _maxSteps = 100;
-  static const _maxBotSteps = 400;
+  static const _maxTeamSteps = 400;
   static const _maxToolText = 30000;
 
   Future<void> _prepareTools(_Run run) async {
@@ -1282,22 +1403,22 @@ class ChatController extends AsyncNotifier<ChatState> {
       for (final t in ref.read(agentToolsProvider(conversationId)))
         if (groups.contains(t.group)) t,
     ];
-    final bot = run.conversation.isBot;
-    if (tools.isEmpty && !bot) {
+    if (tools.isEmpty && !run.hasAgents) {
       run.systemPrompt = [
         formatPrompt,
         if (run.systemPrompt.isNotEmpty) run.systemPrompt,
       ].join('\n\n');
       return;
     }
+    run.usedBrowser |= tools.any((t) => t.group == ToolGroup.browser);
     final settings = await ref.read(agentSettingsProvider.future);
     if (!ref.mounted) return;
-    final available = {for (final t in tools) ?t.group};
-    if (bot) {
+    final available = {for (final t in tools) t.group};
+    if (run.hasAgents) {
       run
         ..tools = [
           ...tools,
-          ...orchestratorTools(OrchestratorDesk(
+          ...teamTools(TeamDesk(
             team: _team,
             react: _react,
             tools: tools,
@@ -1318,10 +1439,10 @@ class ChatController extends AsyncNotifier<ChatState> {
                 : null,
           )),
         ]
-        ..systemPrompt = orchestratorPrompt(
+        ..systemPrompt = leadPrompt(
           groups: available,
           folder: chatFolder(conversationId),
-          persona: run.conversation.systemPrompt,
+          systemPrompt: run.conversation.systemPrompt,
           instructions: settings.instructions,
           now: DateTime.now(),
         );
@@ -1350,7 +1471,7 @@ class ChatController extends AsyncNotifier<ChatState> {
       );
 
   Future<void> _addMessage(ChatMessage m,
-      {List<Uint8List> fileData = const []}) async {
+      {List<StoredFile> fileData = const []}) async {
     // Files are read back from the database as soon as they are shown.
     if (fileData.isNotEmpty) await _repo?.saveMessage(m, fileData: fileData);
     if (!ref.mounted) return;
@@ -1379,7 +1500,7 @@ class ChatController extends AsyncNotifier<ChatState> {
         overhead: overhead,
         imageLimit: run.conversation.imageLimit,
         limit: compactLimit(
-            // Not from the start of the run: the orchestrator may change it.
+            // Not from the start of the run: the model may change it.
             chosen: _s?.conversation.compactAt,
             contextLength: run.choice.model.contextLength),
         onStart: () => show(true),
@@ -1430,22 +1551,14 @@ class ChatController extends AsyncNotifier<ChatState> {
 
   /// One request to the model. Returns its finished message, or null when the
   /// chat is gone.
-  Future<ChatMessage?> _ask(_Run run) async {
+  Future<ChatMessage?> _ask(_Run run, List<ChatMessage> whole) async {
     if (_s == null) return null;
     final choice = run.choice;
-    final whole = await _compacted(run);
-    if (whole == null) return null;
     var history = pairToolMessages([
       for (final m in contextOf(whole, run.conversation.imageLimit))
         if (!m.isEmpty) _withFiles(m),
     ]);
-    if (run.conversation.isBot) {
-      run.heard.addAll([
-        for (final m in whole)
-          if (m.role == MessageRole.user) m.id,
-      ]);
-      history = _forModel(history);
-    }
+    history = _forModel(history);
     _replyError = null;
     final resumed = run.resumed;
     run.resumed = null;
@@ -1568,16 +1681,18 @@ class ChatController extends AsyncNotifier<ChatState> {
   Future<void> _runTools(_Run run, ChatMessage reply) async {
     for (final call in reply.toolCalls) {
       if (run.cancelled) return;
-      final (output, status) = await _runTool(
+      final (output, status) = _wasSpokenTo(run)
+          ? _skipped
+          : await _runTool(
           run.tools, call, run.cancelSignal, () => run.cancelled, (text) {
         final s = _s;
         if (s == null || run.cancelled) return;
         state = AsyncData(
             s.copyWith(toolOutput: {...s.toolOutput, call.id: text}));
-      });
+      }, steered: run.steered);
       if (!ref.mounted) return;
       await _addMessage(fileData: [
-        for (final (_, data) in output.files) data,
+        for (final (_, stored) in output.files) stored,
       ], ChatMessage(
         id: newId(),
         conversationId: conversationId,
@@ -1591,13 +1706,19 @@ class ChatController extends AsyncNotifier<ChatState> {
     }
   }
 
+  static const _skipped = (
+    ToolOutput('Not run: the user wrote a new message first. Read it, then '
+        'decide whether this is still needed.'),
+    ToolStatus.stopped
+  );
+
   Future<(ToolOutput, ToolStatus)> _runTool(
       List<AgentTool> tools,
       ToolCall call,
       Future<void> cancelSignal,
       bool Function() cancelled,
       void Function(String text) onProgress,
-      {SubAgent? agent}) async {
+      {SubAgent? agent, Future<void>? steered}) async {
     const stopped =
         (ToolOutput('Stopped by the user.'), ToolStatus.stopped);
     (ToolOutput, ToolStatus) failed(String text) =>
@@ -1628,8 +1749,10 @@ class ChatController extends AsyncNotifier<ChatState> {
         final ok = await _askPermission(
             ToolApproval(
                 call: call, rule: rule, tool: tool, agent: agent?.name),
-            cancelSignal);
+            cancelSignal,
+            steered);
         if (cancelled()) return stopped;
+        if (ok == null) return _skipped;
         if (!ok) {
           return (
             const ToolOutput('The user did not allow this.'),
@@ -1638,15 +1761,35 @@ class ChatController extends AsyncNotifier<ChatState> {
         }
       }
     }
+    final repo = _repo;
+    final stored = <StoredFile>[];
+    Future<void> discard() async {
+      for (final file in stored) {
+        await repo?.discardFile(file);
+      }
+    }
+
     try {
-      final output = await Future.any([
-        tool.run(
-          args,
-          ToolContext(cancelled: cancelSignal, onProgress: onProgress),
-        ),
-        cancelSignal.then((_) => null),
-      ]);
-      if (output == null) return stopped;
+      final work = tool.run(
+        args,
+        ToolContext(
+            cancelled: cancelSignal,
+            onProgress: onProgress,
+            storeFile: (data) async {
+              if (repo == null) {
+                throw StorageException(tr('The storage is locked.'));
+              }
+              final file = await repo.storeFile(data);
+              stored.add(file);
+              return file;
+            }),
+      );
+      final output =
+          await Future.any([work, cancelSignal.then((_) => null)]);
+      if (output == null) {
+        work.then((_) => discard(), onError: (_) => discard()).ignore();
+        return stopped;
+      }
       return (output, output.isError ? ToolStatus.error : ToolStatus.ok);
     } catch (e) {
       return failed('The tool failed: $e');
@@ -1654,15 +1797,18 @@ class ChatController extends AsyncNotifier<ChatState> {
   }
 
   /// Several subagents can ask at once: the user sees one request at a time.
-  Future<bool> _askPermission(
-      ToolApproval approval, Future<void> cancelSignal) async {
+  Future<bool?> _askPermission(ToolApproval approval,
+      Future<void> cancelSignal, Future<void>? steered) async {
     if (_s == null) return false;
     final pending = _PendingApproval(approval);
     _approvals.add(pending);
     _showApproval();
     ref.read(backgroundWorkProvider).needsUser();
-    final ok = await Future.any(
-        [pending.answer.future, cancelSignal.then((_) => false)]);
+    final ok = await Future.any<bool?>([
+      pending.answer.future,
+      cancelSignal.then((_) => false),
+      if (steered != null) steered.then((_) => null),
+    ]);
     _approvals.remove(pending);
     _showApproval();
     return ok;
@@ -1744,10 +1890,10 @@ class ChatController extends AsyncNotifier<ChatState> {
 class _Run {
   _Run(this.choice, this.conversation)
       : systemPrompt = conversation.systemPrompt;
-  final ModelChoice choice;
+  ModelChoice choice;
 
   /// As it was at the start: changes apply to the next message.
-  final Conversation conversation;
+  Conversation conversation;
   String systemPrompt;
   List<AgentTool> tools = const [];
 
@@ -1768,13 +1914,35 @@ class _Run {
 
   /// The user's messages the model has been given.
   final heard = <String>{};
+  bool usedBrowser = false;
 
+  var _steer = Completer<void>();
+  bool cut = false;
+  Future<void> get steered => _steer.future;
+
+  void steer() {
+    if (!_steer.isCompleted) _steer.complete();
+  }
+
+  void listen(List<ChatMessage> messages) {
+    heard.addAll([
+      for (final m in messages)
+        if (m.role == MessageRole.user) m.id,
+    ]);
+    if (_steer.isCompleted) _steer = Completer();
+  }
+
+  bool get hasAgents => conversation.tools.contains(ToolGroup.agents);
   bool get cancelled => _cancel.isCompleted;
   Future<void> get cancelSignal => _cancel.future;
 
   void cancel() {
     if (!cancelled) _cancel.complete();
   }
+}
+
+class _Dropped implements Exception {
+  const _Dropped();
 }
 
 class _PendingApproval {
@@ -1788,23 +1956,25 @@ class _Host implements AgentHost {
   _Host(this._chat, this._ref);
   final ChatController _chat;
   final Ref _ref;
+  final _providers = Expando<ProviderConfig>();
 
   @override
-  Stream<ChatEvent> askModel(ChatRequest request) async* {
+  Stream<ChatEvent> askModel(SubAgent agent, ChatRequest request) async* {
     final run = _chat._run;
     if (run == null) {
       throw ProviderException(tr('The work was stopped.'));
     }
     final provider = await _ref
         .read(providersProvider.notifier)
-        .ready(run.choice.provider);
+        .ready(_providers[agent] ??= run.choice.provider);
     yield* _ref.read(chatServiceProvider).send(provider, request);
   }
 
   @override
   int? compactLimitOf(SubAgent agent) => compactLimit(
       chosen: agent.compactAt ?? _chat._s?.conversation.compactAt,
-      contextLength: _chat._run?.choice.provider.enabledModels
+      contextLength: (_providers[agent] ??= _chat._run?.choice.provider)
+          ?.enabledModels
           .where((m) => m.id == agent.model)
           .firstOrNull
           ?.contextLength);

@@ -1,4 +1,5 @@
 import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/models.dart';
@@ -113,11 +114,11 @@ class _FileCardsState extends State<_FileCards> {
 
 /// Files waiting in the composer, each with a remove button.
 class DraftFiles extends StatelessWidget {
-  const DraftFiles(this.files, {required this.onRemove, super.key});
+  const DraftFiles(this.files,
+      {required this.onRemove, this.progress, super.key});
   final List<DraftFile> files;
-
-  /// Null while they are being sent.
-  final ValueChanged<DraftFile>? onRemove;
+  final ValueChanged<DraftFile> onRemove;
+  final ValueListenable<(DraftFile, int)?>? progress;
 
   @override
   Widget build(BuildContext context) {
@@ -148,13 +149,17 @@ class DraftFiles extends StatelessWidget {
                         style: TextStyle(fontSize: 15, color: c.text)),
                   ),
                   const SizedBox(width: 6),
-                  Text(fileSize(file.data.length),
-                      maxLines: 1,
-                      style: TextStyle(fontSize: 13, color: c.secondaryText)),
+                  ValueListenableBuilder(
+                    valueListenable: progress ?? _noProgress,
+                    builder: (_, now, _) => Text(_state(file, now),
+                        maxLines: 1,
+                        style:
+                            TextStyle(fontSize: 13, color: c.secondaryText)),
+                  ),
                   CupertinoButton(
                     padding: EdgeInsets.zero,
                     minimumSize: const Size(40, 44),
-                    onPressed: onRemove == null ? null : () => onRemove!(file),
+                    onPressed: () => onRemove(file),
                     child: Icon(CupertinoIcons.xmark_circle_fill,
                         size: 20,
                         color: c.secondaryText,
@@ -167,6 +172,18 @@ class DraftFiles extends StatelessWidget {
       ),
     );
   }
+}
+
+final _noProgress = ValueNotifier<(DraftFile, int)?>(null);
+
+String _state(DraftFile file, (DraftFile, int)? now) {
+  final size = file.size;
+  if (now == null || !identical(now.$1, file)) {
+    return size == null ? '' : fileSize(size);
+  }
+  return size == null || size == 0
+      ? fileSize(now.$2)
+      : '${(now.$2 * 100 / size).floor().clamp(0, 100)}%';
 }
 
 /// A file without a preview: its name, its size and a download button.
@@ -187,7 +204,7 @@ class _FileCardState extends ConsumerState<_FileCard> {
     try {
       final data = await ref
           .read(repositoryProvider)
-          ?.fileData(widget.id.$1, widget.id.$2);
+          ?.openFile(widget.id.$1, widget.id.$2);
       if (!mounted) return;
       if (data == null) {
         await showNotice(context, tr('The file is no longer there.'));
@@ -292,6 +309,10 @@ IconData _icon(String? type) => switch (type) {
 String fileSize(int bytes) {
   if (bytes < 1024) return tr('{0} B', [bytes]);
   final kb = bytes / 1024;
-  final (value, unit) = kb < 1024 ? (kb, tr('KB')) : (kb / 1024, tr('MB'));
+  final (value, unit) = kb < 1024
+      ? (kb, tr('KB'))
+      : kb < 1 << 20
+          ? (kb / 1024, tr('MB'))
+          : (kb / (1 << 20), tr('GB'));
   return '${value < 10 ? decimal(value) : value.round()} $unit';
 }

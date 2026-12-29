@@ -1,5 +1,3 @@
-import 'dart:typed_data';
-
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tabou/core/models.dart';
@@ -47,8 +45,8 @@ Future<Harness> pump(WidgetTester tester, Brightness brightness) async {
           ],
           toolResult: const ToolResultInfo(callId: '1', status: ToolStatus.ok)),
       fileData: [
-        photo_.bytes,
-        Uint8List.fromList([7]),
+        h.vault.repo.store(photo_.bytes),
+        h.vault.repo.store([7]),
       ]);
   await h.vault.repo.saveMessage(
       message('b', MessageRole.assistant, 'Вот график и архив с данными.'));
@@ -146,9 +144,9 @@ void main() {
             toolResult:
                 const ToolResultInfo(callId: '1', status: ToolStatus.ok)),
         fileData: [
-          for (final p in pictures) p.bytes,
-          Uint8List.fromList([1]),
-          Uint8List.fromList([2]),
+          for (final p in pictures) h.vault.repo.store(p.bytes),
+          h.vault.repo.store([1]),
+          h.vault.repo.store([2]),
         ]);
     await h.pump(tester, brightness: Brightness.dark);
     Future<void> load() async {

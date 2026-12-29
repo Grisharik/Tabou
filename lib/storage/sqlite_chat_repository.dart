@@ -8,9 +8,10 @@ import '../core/contracts.dart';
 import '../core/models.dart';
 import '../core/tools.dart';
 import '../l10n/l10n.dart';
+import 'file_store.dart';
 import 'storage_exceptions.dart';
 
-const _schemaVersion = 8;
+const _schemaVersion = 10;
 const _previewLength = 120;
 const _sqliteMagic = 'SQLite format 3\u0000';
 
@@ -92,7 +93,7 @@ CREATE TABLE files(
 );
 ''';
 
-/// Version 5: orchestrator chats.
+/// Version 5: reactions and events.
 const _schema5 = '''
 ALTER TABLE messages ADD COLUMN reaction TEXT;
 ALTER TABLE messages ADD COLUMN event INTEGER NOT NULL DEFAULT 0;
@@ -113,11 +114,26 @@ const _schema8 = '''
 ALTER TABLE conversations ADD COLUMN image_limit INTEGER;
 ''';
 
+const _schema9 = '''
+UPDATE conversations
+SET tools = CASE tools WHEN '' THEN 'agents' ELSE tools || ',agents' END
+WHERE id LIKE 'bot-%';
+''';
+
+const _schema10 = '''
+ALTER TABLE files ADD COLUMN store_id TEXT;
+ALTER TABLE files ADD COLUMN store_key BLOB;
+''';
+
 /// [ChatRepository] on a SQLite3MultipleCiphers database encrypted as a whole.
 class SqliteChatRepository implements ChatRepository {
-  SqliteChatRepository._(this._database);
+  SqliteChatRepository._(this._database, this._files);
 
   Database? _database;
+  final FileStore _files;
+
+  static Directory filesFolder(File database) =>
+      Directory('${database.path}-files');
 
   /// Opens [file] with the raw 32-byte [key]. With [create] a missing database
   /// is created; without it the file must already hold one.
@@ -139,8 +155,7 @@ class SqliteChatRepository implements ChatRepository {
         unencrypted = true;
         throw EncryptionUnavailableException();
       }
-      final hex = [for (final b in key) b.toRadixString(16).padLeft(2, '0')];
-      db.execute('PRAGMA key = "x\'${hex.join()}\'"');
+      db.execute('PRAGMA key = "x\'${hexKey(key)}\'"');
       db.select('SELECT count(*) FROM sqlite_master');
       db.execute('PRAGMA foreign_keys = ON');
       db.execute('PRAGMA secure_delete = ON');
@@ -158,7 +173,8 @@ class SqliteChatRepository implements ChatRepository {
         function: (args) => (args[0] as String?)?.toLowerCase(),
       );
       opened = true;
-      return SqliteChatRepository._(db);
+      return SqliteChatRepository._(db, FileStore(filesFolder(file)))
+        .._dropUnused(db);
     } on SqliteException catch (e) {
       // The exception text can quote the statement, i.e. the key: drop it.
       // 11 = SQLITE_CORRUPT, 26 = SQLITE_NOTADB.
@@ -204,9 +220,24 @@ class SqliteChatRepository implements ChatRepository {
       if (version < 5) db.execute(_schema5);
       if (version < 6) db.execute(_schema6);
       if (version < 7) db.execute(_schema7);
-      db.execute(_schema8);
+      if (version < 8) db.execute(_schema8);
+      if (version < 9) {
+        db.execute(_schema9);
+        _keepPersona(db);
+      }
+      db.execute(_schema10);
       db.userVersion = _schemaVersion;
     });
+  }
+
+  static void _keepPersona(Database db) {
+    final text = _setting(db, 'agent')?['persona'];
+    if (text is! String || text.trim().isEmpty) return;
+    db.execute(
+        'INSERT INTO system_prompts(id, name, content, is_default) '
+        "SELECT 'persona', ?1, ?2, 0 WHERE NOT EXISTS("
+        'SELECT 1 FROM system_prompts WHERE content = ?2)',
+        [tr('Persona'), text]);
   }
 
   static void _transaction(Database db, void Function() body) {
@@ -234,8 +265,7 @@ class SqliteChatRepository implements ChatRepository {
       return body(db);
     } on SqliteException catch (e) {
       // toString() of the original would include message texts and API keys.
-      throw StorageException(tr('Storage error (code {0}).',
-          [e.extendedResultCode]));
+      throw storageError(e);
     }
   }
 
@@ -339,8 +369,10 @@ ON CONFLICT(id) DO UPDATE SET
       ]));
 
   @override
-  Future<void> deleteConversation(String id) => _run(
-      (db) => db.execute('DELETE FROM conversations WHERE id = ?', [id]));
+  Future<void> deleteConversation(String id) => _run((db) {
+        db.execute('DELETE FROM conversations WHERE id = ?', [id]);
+        _dropUnused(db);
+      });
 
   // --------------------------------------------------------------- messages
 
@@ -414,7 +446,7 @@ ORDER BY m.seq, f.position''', range)) {
 
   @override
   Future<void> saveMessage(ChatMessage m,
-          {List<Uint8List> fileData = const []}) =>
+          {List<StoredFile> fileData = const []}) =>
       _run((db) {
         if (m.images.isEmpty && fileData.isEmpty) return _saveMessage(db, m);
         _transaction(db, () {
@@ -426,11 +458,12 @@ ORDER BY m.seq, f.position''', range)) {
                 'VALUES(?,?,?,?,?) ON CONFLICT DO NOTHING',
                 [m.id, i, image.width, image.height, image.bytes]);
           }
-          for (final (i, data) in fileData.indexed) {
+          for (final (i, stored) in fileData.indexed) {
             final file = m.files[i];
             db.execute(
                 'INSERT INTO files(message_id, position, name, size, width, '
-                'height, caption, data) VALUES(?,?,?,?,?,?,?,?)',
+                'height, caption, data, store_id, store_key) '
+                "VALUES(?,?,?,?,?,?,?,x'',?,?)",
                 [
                   m.id,
                   i,
@@ -439,17 +472,62 @@ ORDER BY m.seq, f.position''', range)) {
                   file.width,
                   file.height,
                   file.caption,
-                  data,
+                  stored.id,
+                  stored.key,
                 ]);
           }
         });
+        for (final stored in fileData) {
+          _files.linked(stored.id);
+        }
       });
 
   @override
-  Future<Uint8List?> fileData(String messageId, int position) =>
-      _run((db) => db.select(
-              'SELECT data FROM files WHERE message_id = ? AND position = ?',
-              [messageId, position]).firstOrNull?['data'] as Uint8List?);
+  Future<StoredFile> storeFile(Stream<Uint8List> data) async {
+    if (_database == null) {
+      throw StorageException(tr('The storage is locked.'));
+    }
+    return _files.write(data);
+  }
+
+  @override
+  Future<void> discardFile(StoredFile file) async {
+    if (_database == null) return _files.discard(file.id);
+    await _run((db) {
+      final used = db.select(
+          'SELECT 1 FROM files WHERE store_id = ? LIMIT 1', [file.id]);
+      if (used.isEmpty) _files.discard(file.id);
+    });
+  }
+
+  void _dropUnused(Database db) => _files.keepOnly({
+        for (final r in db.select(
+            'SELECT store_id FROM files WHERE store_id IS NOT NULL'))
+          r['store_id'] as String,
+      });
+
+  @override
+  Future<Stream<Uint8List>?> openFile(String messageId, int position) =>
+      _run((db) {
+        final row = db.select(
+            'SELECT data, store_id, store_key FROM files '
+            'WHERE message_id = ? AND position = ?',
+            [messageId, position]).firstOrNull;
+        if (row == null) return null;
+        final id = row['store_id'] as String?;
+        return id == null
+            ? Stream.value(row['data'] as Uint8List)
+            : _files.read(id, row['store_key'] as Uint8List);
+      });
+
+  @override
+  Future<Uint8List?> fileData(String messageId, int position) async {
+    final data = await openFile(messageId, position);
+    if (data == null) return null;
+    final bytes = BytesBuilder(copy: false);
+    await data.forEach(bytes.add);
+    return bytes.takeBytes();
+  }
 
   static void _saveMessage(Database db, ChatMessage m) => db.execute('''
 INSERT INTO messages(id, conversation_id, role, content, created_at, reasoning,
@@ -486,17 +564,22 @@ ON CONFLICT(id) DO UPDATE SET
       ]);
 
   @override
-  Future<void> deleteMessage(String id) =>
-      _run((db) => db.execute('DELETE FROM messages WHERE id = ?', [id]));
+  Future<void> deleteMessage(String id) => _run((db) {
+        db.execute('DELETE FROM messages WHERE id = ?', [id]);
+        _dropUnused(db);
+      });
 
   @override
   Future<void> deleteMessagesFrom(String conversationId, String messageId,
           {required bool inclusive}) =>
       // An unknown id makes the subquery NULL, so nothing is deleted.
-      _run((db) => db.execute('''
+      _run((db) {
+        db.execute('''
 DELETE FROM messages WHERE conversation_id = ?1 AND seq ${inclusive ? '>=' : '>'}
   (SELECT seq FROM messages WHERE id = ?2 AND conversation_id = ?1)''',
-          [conversationId, messageId]));
+            [conversationId, messageId]);
+        _dropUnused(db);
+      });
 
   // -------------------------------------------------------------- providers
 
