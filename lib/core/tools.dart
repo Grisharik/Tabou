@@ -7,6 +7,7 @@ enum ToolGroup {
   /// Commands, files and MCP servers in the Ubuntu environment.
   sandbox,
   browser,
+  agents,
 }
 
 /// Kinds of action the user sets rules for.
@@ -137,7 +138,6 @@ class AgentSettings {
     this.mcpServers = const [],
     this.keepBrowserData = false,
     this.lastTools = const {},
-    this.persona = '',
     this.askedBackground = false,
   });
   final Map<RuleKey, RuleChoice> rules;
@@ -153,9 +153,6 @@ class AgentSettings {
   /// Preselected in new chats.
   final Set<ToolGroup> lastTools;
 
-  /// The personality given to new orchestrator chats.
-  final String persona;
-
   /// The user has been asked once to let the app work in the background.
   final bool askedBackground;
 
@@ -167,7 +164,6 @@ class AgentSettings {
     List<McpServerConfig>? mcpServers,
     bool? keepBrowserData,
     Set<ToolGroup>? lastTools,
-    String? persona,
     bool? askedBackground,
   }) =>
       AgentSettings(
@@ -176,7 +172,6 @@ class AgentSettings {
         mcpServers: mcpServers ?? this.mcpServers,
         keepBrowserData: keepBrowserData ?? this.keepBrowserData,
         lastTools: lastTools ?? this.lastTools,
-        persona: persona ?? this.persona,
         askedBackground: askedBackground ?? this.askedBackground,
       );
 
@@ -186,7 +181,6 @@ class AgentSettings {
         'mcpServers': [for (final s in mcpServers) s.toJson()],
         'keepBrowserData': keepBrowserData,
         'lastTools': [for (final t in lastTools) t.name],
-        'persona': persona,
         'askedBackground': askedBackground,
       };
 
@@ -206,7 +200,6 @@ class AgentSettings {
           for (final t in (j['lastTools'] as List? ?? const []))
             ToolGroup.values.byName(t as String),
         },
-        persona: j['persona'] as String? ?? '',
         askedBackground: j['askedBackground'] as bool? ?? false,
       );
 }

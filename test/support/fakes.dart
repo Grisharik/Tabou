@@ -182,9 +182,11 @@ class FakeChatService implements ChatService {
     ModelInfo(id: 'model-b'),
   ];
   final requests = <ChatRequest>[];
+  final providers = <ProviderConfig>[];
   @override
   Stream<ChatEvent> send(ProviderConfig p, ChatRequest r) async* {
     requests.add(r);
+    providers.add(p);
     if (respond case final f?) {
       yield* f(r);
       return;

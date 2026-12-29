@@ -6,11 +6,8 @@ import '../../l10n/l10n.dart';
 import '../common/theme.dart';
 import 'date_label.dart';
 
-String chatTitle(Conversation c) => c.title.isNotEmpty
-    ? c.title
-    : c.isBot
-        ? tr('Orchestrator')
-        : tr('New chat');
+String chatTitle(Conversation c) =>
+    c.title.isNotEmpty ? c.title : tr('New chat');
 
 /// One line of the chat list with its hairline separator.
 class ChatRow extends StatelessWidget {
@@ -48,14 +45,6 @@ class ChatRow extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Row(children: [
-                if (chat.isBot)
-                  Padding(
-                    padding: const EdgeInsets.only(right: 6),
-                    child: Icon(CupertinoIcons.sparkles,
-                        size: 17,
-                        color: c.accent,
-                        semanticLabel: tr('Orchestrator')),
-                  ),
                 Expanded(
                   child: Text(title,
                       maxLines: 1,

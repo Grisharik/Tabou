@@ -13,8 +13,8 @@ import 'sandbox.dart';
 /// Where the work of a chat starts, so that chats do not mix up their files.
 /// Nothing keeps the model inside.
 String chatFolder(String conversationId) {
-  final id = isBotId(conversationId)
-      ? conversationId.substring(botIdPrefix.length)
+  final id = conversationId.startsWith('bot-')
+      ? conversationId.substring(4)
       : conversationId;
   return '/root/chats/${id.length > 8 ? id.substring(0, 8) : id}';
 }

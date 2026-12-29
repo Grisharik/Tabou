@@ -269,8 +269,17 @@ void main() {
     expect(find.text('Ubuntu, Браузер'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('tools-chip')));
     await settle(tester);
+    await tester.tap(find.byKey(const ValueKey('tool-agents')));
+    await settle(tester);
+    expect(h.vault.repo.agent.lastTools, ToolGroup.values.toSet());
+    await tester.tapAt(const Offset(10, 60));
+    await settle(tester);
+    expect(find.text('Ubuntu, Браузер, Подагенты'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('tools-chip')));
+    await settle(tester);
     await tester.tap(find.byKey(const ValueKey('tool-sandbox')));
     await settle(tester);
-    expect(h.vault.repo.agent.lastTools, {ToolGroup.browser});
+    expect(h.vault.repo.agent.lastTools,
+        {ToolGroup.browser, ToolGroup.agents});
   });
 }
