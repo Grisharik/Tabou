@@ -767,8 +767,21 @@ class ChatController extends AsyncNotifier<ChatState> {
     await _repo
         ?.saveMessage(msg, fileData: [for (final f in files) f.stored!]);
     _setMessages([..._s?.messages ?? const [], msg]);
-    if (_run != null) return _team.wake();
+    if (_run case final run?) return _steer(run);
     await _generate(choice);
+  }
+
+  void _steer(_Run run) {
+    run.steer();
+    _team.wake();
+    final reply = _reply;
+    if (reply == null || reply.isCompleted) return;
+    if (_s?.message(_replyId ?? '')?.toolCalls.isNotEmpty ?? true) return;
+    run.cut = true;
+    final sub = _sub;
+    _sub = null;
+    unawaited(sub?.cancel());
+    _endReply(MessageStatus.stopped);
   }
 
   static ChatFile _describe(DraftFile f) {
@@ -1219,10 +1232,20 @@ class ChatController extends AsyncNotifier<ChatState> {
       await _deliverNews(run);
       if (_wasSpokenTo(run)) await _renew(run);
       if (!ref.mounted || run.cancelled) return;
+      run.listen(_s?.messages ?? const []);
       final agents = run.hasAgents;
       final maxSteps = agents ? _maxTeamSteps : _maxSteps;
-      final reply = await _ask(run);
+      final whole = await _compacted(run);
+      if (whole == null) return;
+      if (_wasSpokenTo(run)) continue;
+      final reply = await _ask(run, whole);
       if (reply == null) return;
+      if (run.cut && !run.cancelled) {
+        run.cut = false;
+        failures = 0;
+        if (reply.content.isEmpty) await _forget(reply);
+        continue;
+      }
       if (reply.status != MessageStatus.complete) {
         final error = _replyError;
         if (reply.status == MessageStatus.error &&
@@ -1242,7 +1265,7 @@ class ChatController extends AsyncNotifier<ChatState> {
           return;
         }
         final pause = Future<void>.delayed(retryDelays[failures++]);
-        await Future.any([pause, run.cancelSignal]);
+        await Future.any([pause, run.cancelSignal, run.steered]);
         if (run.cancelled) return;
         if (reply.content.isEmpty) {
           await _forget(reply);
@@ -1280,7 +1303,8 @@ class ChatController extends AsyncNotifier<ChatState> {
       ..conversation = conversation
       ..choice = choice
       ..systemPrompt = conversation.systemPrompt
-      ..tools = const [];
+      ..tools = const []
+      ..resumed = null;
     await _prepareTools(run);
     if (!moved || !ref.mounted) return;
     _setMessages([
@@ -1527,18 +1551,12 @@ class ChatController extends AsyncNotifier<ChatState> {
 
   /// One request to the model. Returns its finished message, or null when the
   /// chat is gone.
-  Future<ChatMessage?> _ask(_Run run) async {
+  Future<ChatMessage?> _ask(_Run run, List<ChatMessage> whole) async {
     if (_s == null) return null;
     final choice = run.choice;
-    final whole = await _compacted(run);
-    if (whole == null) return null;
     var history = pairToolMessages([
       for (final m in contextOf(whole, run.conversation.imageLimit))
         if (!m.isEmpty) _withFiles(m),
-    ]);
-    run.heard.addAll([
-      for (final m in whole)
-        if (m.role == MessageRole.user) m.id,
     ]);
     history = _forModel(history);
     _replyError = null;
@@ -1663,13 +1681,15 @@ class ChatController extends AsyncNotifier<ChatState> {
   Future<void> _runTools(_Run run, ChatMessage reply) async {
     for (final call in reply.toolCalls) {
       if (run.cancelled) return;
-      final (output, status) = await _runTool(
+      final (output, status) = _wasSpokenTo(run)
+          ? _skipped
+          : await _runTool(
           run.tools, call, run.cancelSignal, () => run.cancelled, (text) {
         final s = _s;
         if (s == null || run.cancelled) return;
         state = AsyncData(
             s.copyWith(toolOutput: {...s.toolOutput, call.id: text}));
-      });
+      }, steered: run.steered);
       if (!ref.mounted) return;
       await _addMessage(fileData: [
         for (final (_, stored) in output.files) stored,
@@ -1686,13 +1706,19 @@ class ChatController extends AsyncNotifier<ChatState> {
     }
   }
 
+  static const _skipped = (
+    ToolOutput('Not run: the user wrote a new message first. Read it, then '
+        'decide whether this is still needed.'),
+    ToolStatus.stopped
+  );
+
   Future<(ToolOutput, ToolStatus)> _runTool(
       List<AgentTool> tools,
       ToolCall call,
       Future<void> cancelSignal,
       bool Function() cancelled,
       void Function(String text) onProgress,
-      {SubAgent? agent}) async {
+      {SubAgent? agent, Future<void>? steered}) async {
     const stopped =
         (ToolOutput('Stopped by the user.'), ToolStatus.stopped);
     (ToolOutput, ToolStatus) failed(String text) =>
@@ -1723,8 +1749,10 @@ class ChatController extends AsyncNotifier<ChatState> {
         final ok = await _askPermission(
             ToolApproval(
                 call: call, rule: rule, tool: tool, agent: agent?.name),
-            cancelSignal);
+            cancelSignal,
+            steered);
         if (cancelled()) return stopped;
+        if (ok == null) return _skipped;
         if (!ok) {
           return (
             const ToolOutput('The user did not allow this.'),
@@ -1769,15 +1797,18 @@ class ChatController extends AsyncNotifier<ChatState> {
   }
 
   /// Several subagents can ask at once: the user sees one request at a time.
-  Future<bool> _askPermission(
-      ToolApproval approval, Future<void> cancelSignal) async {
+  Future<bool?> _askPermission(ToolApproval approval,
+      Future<void> cancelSignal, Future<void>? steered) async {
     if (_s == null) return false;
     final pending = _PendingApproval(approval);
     _approvals.add(pending);
     _showApproval();
     ref.read(backgroundWorkProvider).needsUser();
-    final ok = await Future.any(
-        [pending.answer.future, cancelSignal.then((_) => false)]);
+    final ok = await Future.any<bool?>([
+      pending.answer.future,
+      cancelSignal.then((_) => false),
+      if (steered != null) steered.then((_) => null),
+    ]);
     _approvals.remove(pending);
     _showApproval();
     return ok;
@@ -1884,6 +1915,22 @@ class _Run {
   /// The user's messages the model has been given.
   final heard = <String>{};
   bool usedBrowser = false;
+
+  var _steer = Completer<void>();
+  bool cut = false;
+  Future<void> get steered => _steer.future;
+
+  void steer() {
+    if (!_steer.isCompleted) _steer.complete();
+  }
+
+  void listen(List<ChatMessage> messages) {
+    heard.addAll([
+      for (final m in messages)
+        if (m.role == MessageRole.user) m.id,
+    ]);
+    if (_steer.isCompleted) _steer = Completer();
+  }
 
   bool get hasAgents => conversation.tools.contains(ToolGroup.agents);
   bool get cancelled => _cancel.isCompleted;

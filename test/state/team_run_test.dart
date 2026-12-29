@@ -24,6 +24,7 @@ class _Shell implements AgentTool {
   @override
   RuleKey? get rule => RuleKey.command;
   int runs = 0;
+  Completer<void>? hold;
   @override
   ToolSpec get spec => ToolSpec(name: name, description: '', schema: const {});
   @override
@@ -33,6 +34,7 @@ class _Shell implements AgentTool {
   @override
   Future<ToolOutput> run(Map<String, Object?> args, ToolContext c) async {
     runs++;
+    await hold?.future;
     return const ToolOutput('ok');
   }
 }
@@ -204,13 +206,11 @@ void main() {
 
   test('the user is heard while it works, also in the middle of a reply',
       () async {
-    final release = Completer<void>();
     var turn = 0;
     service.respond = (r) async* {
       if (++turn == 1) {
         yield const TextDelta('Дум');
-        await release.future;
-        yield const TextDelta('аю');
+        await Completer<void>().future;
       } else {
         yield const TextDelta('Хорошо, синий');
       }
@@ -218,13 +218,12 @@ void main() {
     final sent = chat.send('Сделай логотип');
     await until(() => state().messages.lastOrNull?.content == 'Дум');
     await chat.send('синий');
-    expect(state().messages.last.content, 'синий');
-    release.complete();
+    expect(state().messages[2].content, 'синий');
     await sent;
     expect([for (final m in state().messages) m.content],
-        ['Сделай логотип', 'Думаю', 'синий', 'Хорошо, синий']);
+        ['Сделай логотип', 'Дум', 'синий', 'Хорошо, синий']);
     expect([for (final m in await vault.repo.messages(_id)) m.content],
-        ['Сделай логотип', 'Думаю', 'синий', 'Хорошо, синий']);
+        ['Сделай логотип', 'Дум', 'синий', 'Хорошо, синий']);
     expect(turn, 2);
   });
 
@@ -234,16 +233,14 @@ void main() {
     service.events = const [TextDelta('Раз')];
     await chat.send('один');
     await chat.setReaction(state().messages.last.id, '👍');
-    final release = Completer<void>();
     var turn = 0;
     service.respond = (r) async* {
-      if (++turn == 1) await release.future;
-      yield TextDelta('Ответ $turn');
+      yield TextDelta('Ответ ${++turn}');
+      if (turn == 1) await Completer<void>().future;
     };
     final sent = chat.send('два');
-    await until(() => turn == 1);
+    await until(() => state().messages.last.content == 'Ответ 1');
     await chat.send('три');
-    release.complete();
     await sent;
     expect([for (final m in state().messages) m.content],
         ['один', 'Раз', 'два', 'Ответ 1', 'три', 'Ответ 2']);
@@ -300,6 +297,80 @@ void main() {
       for (final (i, r) in service.requests.indexed)
         if (_isSub(r)) service.providers[i].id,
     ], ['p', 'p']);
+  });
+
+  test('a message before the first word leaves no empty reply', () async {
+    var turn = 0;
+    service.respond = (r) async* {
+      if (++turn == 1) await Completer<void>().future;
+      yield const TextDelta('Хорошо');
+    };
+    final sent = chat.send('раз');
+    await until(() => turn == 1);
+    await chat.send('два');
+    await sent;
+    expect([for (final m in state().messages) m.content],
+        ['раз', 'два', 'Хорошо']);
+    expect([for (final m in await vault.repo.messages(_id)) m.content],
+        ['раз', 'два', 'Хорошо']);
+  });
+
+  test('a message instead of a permission skips the calls that wait',
+      () async {
+    var turn = 0;
+    service.respond = (r) async* {
+      if (++turn == 1) {
+        yield _call('1', 'shell');
+        yield _call('2', 'shell');
+      } else {
+        yield const TextDelta('Понял');
+      }
+    };
+    final before = shell.runs;
+    final sent = chat.send('Собери');
+    await until(() => state().approval != null);
+    await chat.send('Нет, сначала покажи план');
+    await sent;
+    expect(shell.runs, before);
+    expect(state().approval, isNull);
+    final results =
+        state().messages.where((m) => m.toolResult != null).toList();
+    expect(results, hasLength(2));
+    for (final m in results) {
+      expect(m.toolResult!.status, ToolStatus.stopped);
+      expect(m.content, contains('Not run'));
+    }
+    final last = service.requests.last.messages;
+    expect([for (final m in last) m.toolResult?.callId], [null, null, '1', '2', null]);
+    expect(last.last.content, 'Нет, сначала покажи план');
+    expect(turn, 2);
+  });
+
+  test('a running tool finishes, the next one is skipped', () async {
+    container.read(chatAllowancesProvider)[_id] = {RuleKey.command};
+    var turn = 0;
+    service.respond = (r) async* {
+      if (++turn == 1) {
+        yield _call('1', 'shell');
+        yield _call('2', 'shell');
+      } else {
+        yield const TextDelta('Понял');
+      }
+    };
+    final before = shell.runs;
+    final release = shell.hold = Completer<void>();
+    final sent = chat.send('Собери');
+    await until(() => shell.runs == before + 1);
+    await chat.send('Хватит');
+    release.complete();
+    shell.hold = null;
+    await sent;
+    expect(shell.runs, before + 1);
+    expect([
+      for (final m in state().messages)
+        if (m.toolResult case final r?) r.status,
+    ], [ToolStatus.ok, ToolStatus.stopped]);
+    expect(state().messages.last.content, 'Понял');
   });
 
   test('the model learns of reactions with the next message', () async {
